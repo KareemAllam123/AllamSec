@@ -149,6 +149,174 @@ jobs:
 
           Write-Host "PASS: Required MSIX files verified."
 
+
+      - name: Sign temporary MSIX testing copy
+        shell: pwsh
+        run: |
+          $publisher = "CN=8D244EC8-71A0-4069-9344-7E105FE01750"
+
+          $cert = New-SelfSignedCertificate `
+            -Type CodeSigningCert `
+            -Subject $publisher `
+            -CertStoreLocation "Cert:\CurrentUser\My" `
+            -HashAlgorithm SHA256 `
+            -NotAfter (Get-Date).AddDays(1)
+
+          "TEST_CERT_THUMBPRINT=$($cert.Thumbprint)" |
+            Out-File -FilePath $env:GITHUB_ENV -Append
+
+          $cerPath = "$env:RUNNER_TEMP\AllamSecTest.cer"
+
+          Export-Certificate `
+            -Cert $cert `
+            -FilePath $cerPath
+
+          Import-Certificate `
+            -FilePath $cerPath `
+            -CertStoreLocation "Cert:\LocalMachine\TrustedPeople"
+
+          $signTool = Join-Path `
+            (Split-Path $env:MAKEAPPX_PATH) `
+            "signtool.exe"
+
+          if (!(Test-Path $signTool)) {
+            throw "SignTool was not found."
+          }
+
+          $testPackage = "$env:RUNNER_TEMP\AllamSec-Test.msix"
+
+          Copy-Item `
+            "msix-output\AllamSec-v1.1.0-x64.msix" `
+            $testPackage -Force
+
+          & $signTool sign `
+            /fd SHA256 `
+            /sha1 $cert.Thumbprint `
+            /s My `
+            $testPackage
+
+          if ($LASTEXITCODE -ne 0) {
+            throw "Temporary MSIX signing failed."
+          }
+
+          Write-Host "PASS: Temporary MSIX signed."
+
+      - name: Test MSIX installation
+        shell: pwsh
+        run: |
+          $testPackage = "$env:RUNNER_TEMP\AllamSec-Test.msix"
+
+          Add-AppxPackage `
+            -Path $testPackage `
+            -ErrorAction Stop
+
+          $package = Get-AppxPackage `
+            -Name "KareemAllam.AllamSec"
+
+          if (!$package) {
+            throw "AllamSec package was not installed."
+          }
+
+          if (!(Test-Path "$($package.InstallLocation)\AllamSec.exe")) {
+            throw "Installed executable was not found."
+          }
+
+          Write-Host "PASS: AllamSec MSIX installed successfully."
+          Write-Host $package.InstallLocation
+
+      - name: Test installed MSIX dashboard
+        shell: pwsh
+        run: |
+          $package = Get-AppxPackage `
+            -Name "KareemAllam.AllamSec"
+
+          if (!$package) {
+            throw "Installed package was not found."
+          }
+
+          $appId = "$($package.PackageFamilyName)!AllamSec"
+
+          try {
+            Start-Process explorer.exe `
+              -ArgumentList "shell:AppsFolder\$appId"
+
+            $success = $false
+
+            for ($i = 0; $i -lt 30; $i++) {
+              Start-Sleep -Seconds 2
+
+              try {
+                $response = Invoke-WebRequest `
+                  -Uri "http://127.0.0.1:5000/" `
+                  -TimeoutSec 5 `
+                  -UseBasicParsing
+
+                if ($response.StatusCode -eq 200) {
+                  $success = $true
+                  break
+                }
+              }
+              catch {
+                Write-Host "Waiting for dashboard..."
+              }
+            }
+
+            if (!$success) {
+              throw "Installed MSIX dashboard failed to start."
+            }
+
+            Write-Host "PASS: Installed MSIX dashboard returned HTTP 200."
+          }
+          finally {
+            Get-Process -Name "AllamSec" `
+              -ErrorAction SilentlyContinue |
+              Stop-Process -Force `
+                -ErrorAction SilentlyContinue
+          }
+
+      - name: Test MSIX uninstallation and clean up
+        if: always()
+        shell: pwsh
+        run: |
+          Get-Process -Name "AllamSec" `
+            -ErrorAction SilentlyContinue |
+            Stop-Process -Force `
+              -ErrorAction SilentlyContinue
+
+          $package = Get-AppxPackage `
+            -Name "KareemAllam.AllamSec"
+
+          if ($package) {
+            Remove-AppxPackage `
+              -Package $package.PackageFullName `
+              -ErrorAction Stop
+
+            if (Get-AppxPackage -Name "KareemAllam.AllamSec") {
+              throw "AllamSec uninstallation failed."
+            }
+
+            Write-Host "PASS: AllamSec MSIX uninstalled successfully."
+          }
+
+          if ($env:TEST_CERT_THUMBPRINT) {
+            Remove-Item `
+              "Cert:\CurrentUser\My\$env:TEST_CERT_THUMBPRINT" `
+              -ErrorAction SilentlyContinue
+
+            Remove-Item `
+              "Cert:\LocalMachine\TrustedPeople\$env:TEST_CERT_THUMBPRINT" `
+              -ErrorAction SilentlyContinue
+          }
+
+          Remove-Item `
+            "$env:RUNNER_TEMP\AllamSec-Test.msix" `
+            -ErrorAction SilentlyContinue
+
+          Remove-Item `
+            "$env:RUNNER_TEMP\AllamSecTest.cer" `
+            -ErrorAction SilentlyContinue
+
+
       - name: Generate SHA256 checksum
         shell: pwsh
         run: |
