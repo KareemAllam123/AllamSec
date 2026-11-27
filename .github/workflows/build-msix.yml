@@ -1,0 +1,169 @@
+
+name: Build AllamSec MSIX
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-msix:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m pip install pyinstaller pytest Pillow
+
+      - name: Run automated tests
+        run: python -m pytest -q
+
+      - name: Generate MSIX assets
+        run: python packaging/msix/generate_assets.py
+
+      - name: Build AllamSec executable
+        shell: pwsh
+        run: |
+          python -m PyInstaller --noconfirm --clean `
+            --distpath "$env:RUNNER_TEMP\AllamSecDist" `
+            AllamSec.spec
+
+          if ($LASTEXITCODE -ne 0) {
+            throw "PyInstaller build failed."
+          }
+
+      - name: Prepare MSIX package directory
+        shell: pwsh
+        run: |
+          $stage = "$env:RUNNER_TEMP\AllamSecMSIX"
+
+          New-Item -ItemType Directory -Path $stage -Force
+
+          Copy-Item `
+            "$env:RUNNER_TEMP\AllamSecDist\AllamSec\*" `
+            $stage -Recurse -Force
+
+          Copy-Item `
+            "packaging\msix\AppxManifest.xml" `
+            $stage -Force
+
+          Copy-Item `
+            "packaging\msix\Assets" `
+            $stage -Recurse -Force
+
+          if (!(Test-Path "$stage\AllamSec.exe")) {
+            throw "AllamSec executable is missing."
+          }
+
+          if (!(Test-Path "$stage\AppxManifest.xml")) {
+            throw "MSIX manifest is missing."
+          }
+
+          Write-Host "PASS: MSIX staging directory prepared."
+
+      - name: Locate MakeAppx
+        shell: pwsh
+        run: |
+          $sdk = "${env:ProgramFiles(x86)}\Windows Kits\10\bin"
+
+          $tool = Get-ChildItem `
+            -Path $sdk `
+            -Filter MakeAppx.exe `
+            -Recurse `
+            -ErrorAction SilentlyContinue |
+            Where-Object {
+              $_.Directory.Name -eq "x64"
+            } |
+            Sort-Object FullName -Descending |
+            Select-Object -First 1
+
+          if (!$tool) {
+            throw "MakeAppx.exe was not found."
+          }
+
+          "MAKEAPPX_PATH=$($tool.FullName)" |
+            Out-File -FilePath $env:GITHUB_ENV -Append
+
+          Write-Host "MakeAppx located at:"
+          Write-Host $tool.FullName
+
+      - name: Build MSIX package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory `
+            -Path "msix-output" -Force
+
+          & "$env:MAKEAPPX_PATH" pack `
+            /d "$env:RUNNER_TEMP\AllamSecMSIX" `
+            /p "msix-output\AllamSec-v1.1.0-x64.msix" `
+            /o
+
+          if ($LASTEXITCODE -ne 0) {
+            throw "MSIX packaging failed."
+          }
+
+          Write-Host "PASS: MSIX package created."
+
+      - name: Verify MSIX package contents
+        shell: pwsh
+        run: |
+          $package = "msix-output\AllamSec-v1.1.0-x64.msix"
+          $verify = "$env:RUNNER_TEMP\AllamSecVerify"
+
+          & "$env:MAKEAPPX_PATH" unpack `
+            /p $package `
+            /d $verify `
+            /o
+
+          if ($LASTEXITCODE -ne 0) {
+            throw "MSIX verification failed."
+          }
+
+          $required = @(
+            "AllamSec.exe",
+            "AppxManifest.xml",
+            "AppxBlockMap.xml",
+            "Assets\StoreLogo.png",
+            "Assets\Square44x44Logo.png",
+            "Assets\Square150x150Logo.png",
+            "Assets\Wide310x150Logo.png",
+            "Assets\Square310x310Logo.png"
+          )
+
+          foreach ($file in $required) {
+            if (!(Test-Path (Join-Path $verify $file))) {
+              throw "Missing package file: $file"
+            }
+          }
+
+          Write-Host "PASS: Required MSIX files verified."
+
+      - name: Generate SHA256 checksum
+        shell: pwsh
+        run: |
+          $package = "msix-output\AllamSec-v1.1.0-x64.msix"
+
+          $hash = Get-FileHash $package -Algorithm SHA256
+
+          "$($hash.Hash)  AllamSec-v1.1.0-x64.msix" |
+            Set-Content "msix-output\SHA256SUMS.txt"
+
+          Write-Host $hash.Hash
+
+      - name: Upload MSIX artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AllamSec-MSIX-v1.1.0-x64
+          path: msix-output/
+          if-no-files-found: error
