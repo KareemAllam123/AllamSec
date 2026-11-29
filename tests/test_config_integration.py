@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 from app.config_manager import DEFAULT_CONFIG
 from app.monitor_launcher import main as launcher_main
+from app.collector_adapter import collect_restricted_events
 
 
 class TestConfigIntegration(unittest.TestCase):
@@ -45,6 +46,7 @@ class TestConfigIntegration(unittest.TestCase):
             detection_window=120,
             email_enabled=False,
             minimum_severity="CRITICAL",
+            collector=collect_restricted_events,
         )
 
     @patch("app.monitor_launcher.monitor_windows")

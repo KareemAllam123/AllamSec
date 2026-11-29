@@ -1,4 +1,3 @@
-
 """Start AllamSec monitoring using validated configuration."""
 
 import argparse
@@ -9,7 +8,12 @@ from app.config_manager import (
     load_config,
     resolve_checkpoint_path,
 )
+
 from app.windows_monitor import monitor_windows
+
+from app.collector_adapter import (
+    collect_restricted_events,
+)
 
 
 def main():
@@ -45,19 +49,28 @@ def main():
         print("=" * 50)
         print("ALLAMSEC WINDOWS MONITOR")
         print("=" * 50)
+
+        print(
+            "Collector:",
+            "Restricted Windows Event Reader",
+        )
+
         print(
             "Interval:",
             monitoring["interval_seconds"],
             "seconds",
         )
+
         print(
             "Maximum events:",
             monitoring["max_events"],
         )
+
         print(
             "Checkpoint:",
             resolve_checkpoint_path(config),
         )
+
         print("=" * 50)
 
         monitor_windows(
@@ -69,13 +82,15 @@ def main():
             detection_window=detection["window_seconds"],
             email_enabled=notifications["email_enabled"],
             minimum_severity=notifications["minimum_severity"],
+            collector=collect_restricted_events,
         )
 
     except (ValueError, OSError, RuntimeError) as exc:
         print(
-            f"AllamSec configuration error: {exc}",
+            f"AllamSec monitoring error: {exc}",
             file=sys.stderr,
         )
+
         return 1
 
     return 0

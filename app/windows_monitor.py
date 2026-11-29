@@ -43,8 +43,12 @@ def process_windows_batch(
     detection_window=60,
     email_enabled=False,
     minimum_severity="HIGH",
+    collector=None,
 ):
     """Collect and ingest all available batches up to a safety limit."""
+
+    if collector is None:
+        collector = collect_windows_events_since
 
     checkpoint = load_checkpoint(checkpoint_path)
 
@@ -58,7 +62,7 @@ def process_windows_batch(
     max_batches = 100
 
     while batches < max_batches:
-        events, invalid = collect_windows_events_since(
+        events, invalid = collector(
             last_record_id=checkpoint,
             batch_size=max_events,
         )
@@ -184,6 +188,7 @@ def monitor_windows(
     detection_window=60,
     email_enabled=False,
     minimum_severity="HIGH",
+    collector=None,
 ):
     """Continuously monitor Windows authentication events."""
 
@@ -252,6 +257,9 @@ def monitor_windows(
                         "email_enabled": email_enabled,
                         "minimum_severity": minimum_severity,
                     })
+
+                if collector is not None:
+                    batch_options["collector"] = collector
 
                 results = process_windows_batch(
                     **batch_options
