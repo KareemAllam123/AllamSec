@@ -1,175 +1,386 @@
-
-"""Start the AllamSec dashboard and Windows Security monitor together."""
+"""AllamSec desktop application launcher."""
 
 import ctypes
 import os
+import socket
 import subprocess
 import sys
 import time
-import webbrowser
-from pathlib import Path
+import urllib.request
+import json
+import uuid
 
-from app.config_manager import DEFAULT_CONFIG_PATH, load_config
-from app.paths import INSTALL_ROOT, IS_FROZEN
+from app.config_manager import (
+    DEFAULT_CONFIG_PATH,
+    load_config,
+)
+
+from app.paths import (
+    INSTALL_ROOT,
+    IS_FROZEN,
+    DATA_ROOT,
+)
+
+from app.windows_permissions import (
+    check_security_log_access,
+)
+
+from app.monitoring_status import (
+    initialize_status,
+    update_status,
+)
 
 
+APP_VERSION = "1.2.0"
 PROJECT_ROOT = INSTALL_ROOT
+LOG_DIR = DATA_ROOT / "logs"
 
 
-def is_administrator():
-    """Check whether the current Windows process is elevated."""
-    if os.name != "nt":
-        return False
+def show_error(message):
+    """Display a native Windows error dialog."""
 
-    try:
-        return bool(ctypes.windll.shell32.IsUserAnAdmin())
-    except (AttributeError, OSError):
-        return False
-
-
-def start_process(module):
-    """Start a component in Python or packaged executable mode."""
-    if IS_FROZEN:
-        mode = {
-            "dashboard.server": "--dashboard",
-            "app.monitor_launcher": "--monitor",
-        }.get(module)
-
-        if mode is None:
-            raise ValueError(f"Unsupported AllamSec component: {module}")
-
-        command = [sys.executable, mode]
+    if os.name == "nt":
+        ctypes.windll.user32.MessageBoxW(
+            None,
+            str(message),
+            "AllamSec - Startup Error",
+            0x10,
+        )
     else:
-        command = [sys.executable, "-m", module]
+        print(message, file=sys.stderr)
 
-    return subprocess.Popen(
-        command,
-        cwd=PROJECT_ROOT,
+
+def start_process(module, session_id):
+    """Start an AllamSec background component."""
+
+    modes = {
+        "dashboard.server": "--dashboard",
+        "app.monitor_launcher": "--monitor",
+    }
+
+    if module not in modes:
+        raise ValueError(
+            f"Unsupported component: {module}"
+        )
+
+    if IS_FROZEN:
+        command = [
+            sys.executable,
+            modes[module],
+        ]
+    else:
+        command = [
+            sys.executable,
+            "-m",
+            module,
+        ]
+
+    LOG_DIR.mkdir(
+        parents=True,
+        exist_ok=True,
     )
+
+    log_name = (
+        "dashboard.log"
+        if module == "dashboard.server"
+        else "monitor.log"
+    )
+
+    environment = os.environ.copy()
+
+    environment["ALLAMSEC_SESSION_ID"] = session_id
+
+    options = {}
+
+    if os.name == "nt":
+        options["creationflags"] = (
+            subprocess.CREATE_NO_WINDOW
+        )
+
+    with (LOG_DIR / log_name).open(
+        "a", encoding="utf-8"
+    ) as log_file:
+
+        return subprocess.Popen(
+            command,
+            cwd=PROJECT_ROOT,
+            env=environment,
+            stdin=subprocess.DEVNULL,
+            stdout=log_file,
+            stderr=subprocess.STDOUT,
+            **options,
+        )
 
 
 def stop_process(process, name):
-    """Stop a child process and wait for it to exit."""
-    if process is None or process.poll() is not None:
+    """Stop a background component."""
+
+    if process is None:
         return
 
-    print(f"Stopping {name}...", flush=True)
+    if process.poll() is not None:
+        return
+
+    if sys.stdout is not None:
+        print(
+            f"Stopping {name}...",
+            flush=True,
+        )
+
     process.terminate()
 
     try:
         process.wait(timeout=10)
+
     except subprocess.TimeoutExpired:
-        print(f"{name} did not stop in time. Forcing shutdown.")
         process.kill()
         process.wait()
 
 
-def main():
-    os.chdir(PROJECT_ROOT)
+def check_port(host, port):
+    """Ensure the dashboard port is available."""
 
-    print("=" * 55)
-    print("ALLAMSEC SECURITY PLATFORM")
-    print("Version: 1.1.0")
-    print("=" * 55)
+    with socket.socket(
+        socket.AF_INET,
+        socket.SOCK_STREAM,
+    ) as connection:
+
+        connection.settimeout(1)
+
+        if connection.connect_ex(
+            (host, port)
+        ) == 0:
+
+            raise RuntimeError(
+                f"Port {port} is already in use.\n\n"
+                "Close any existing AllamSec instance "
+                "and try again."
+            )
+
+
+def wait_for_dashboard(
+    url,
+    process,
+    timeout=30,
+):
+    """Wait until the dashboard is ready."""
+
+    deadline = time.monotonic() + timeout
+
+    opener = urllib.request.build_opener(
+        urllib.request.ProxyHandler({})
+    )
+
+    while time.monotonic() < deadline:
+
+        if process.poll() is not None:
+            raise RuntimeError(
+                "The dashboard stopped unexpectedly.\n\n"
+                f"Check the logs in:\n{LOG_DIR}"
+            )
+
+        try:
+            with opener.open(
+                f"{url}/health",
+                timeout=2,
+            ) as response:
+
+                data = json.loads(
+                    response.read()
+                )
+
+                if (
+                    response.status == 200
+                    and data.get("application") == "AllamSec"
+                    and process.poll() is None
+                ):
+                    return
+
+        except (OSError, ValueError):
+            pass
+
+        time.sleep(0.5)
+
+    raise RuntimeError(
+        "The dashboard did not start within "
+        "30 seconds.\n\n"
+        f"Check the logs in:\n{LOG_DIR}"
+    )
+
+
+def main():
+    """Launch the AllamSec desktop application."""
 
     dashboard_process = None
     monitor_process = None
+    session_id = None
 
     try:
-        config = load_config(DEFAULT_CONFIG_PATH)
+        import webview
+
+        os.chdir(PROJECT_ROOT)
+
+        LOG_DIR.mkdir(
+            parents=True,
+            exist_ok=True,
+        )
+
+        config = load_config(
+            DEFAULT_CONFIG_PATH
+        )
 
         host = config["dashboard"]["host"]
         port = config["dashboard"]["port"]
-        dashboard_url = f"http://{host}:{port}"
 
-        print("\n[1/2] Starting security dashboard...", flush=True)
-        dashboard_process = start_process("dashboard.server")
-
-        time.sleep(2)
-
-        if dashboard_process.poll() is not None:
-            raise RuntimeError(
-                "The dashboard stopped unexpectedly. "
-                "Check the error messages above."
+        if host != "127.0.0.1":
+            raise ValueError(
+                "Desktop mode requires the dashboard "
+                "host to be 127.0.0.1."
             )
 
-        print(f"Dashboard: {dashboard_url}", flush=True)
+        interval = config["monitoring"][
+            "interval_seconds"
+        ]
 
-        print("\n[2/2] Checking Windows monitoring permissions...")
-
-        if is_administrator():
-            print("Administrator access confirmed.")
-            print("Starting continuous Windows Security monitoring...")
-            monitor_process = start_process("app.monitor_launcher")
-        else:
-            print(
-                "Administrator access is not available. "
-                "Windows Security monitoring was not started."
-            )
-            print(
-                "To enable monitoring, close AllamSec and "
-                "run your terminal as Administrator."
-            )
-
-        print("\nOpening dashboard in your browser...")
-        webbrowser.open(dashboard_url)
-
-        print("\n" + "=" * 55)
-        print("ALLAMSEC IS RUNNING")
-        print("=" * 55)
-        print(f"Dashboard: {dashboard_url}")
-        print(
-            "Windows monitor:",
-            "RUNNING" if monitor_process else "NOT STARTED",
+        dashboard_url = (
+            f"http://{host}:{port}"
         )
-        print("Press CTRL+C to stop AllamSec.")
-        print("=" * 55, flush=True)
 
-        while True:
-            if dashboard_process.poll() is not None:
-                print("\nDashboard process has stopped.")
-                break
+        check_port(host, port)
 
-            if monitor_process is not None and monitor_process.poll() is not None:
-                print("\nWindows monitor has stopped unexpectedly.")
-                print("The dashboard will remain available.")
-                monitor_process = None
+        permission = check_security_log_access()
 
-            time.sleep(1)
+        session_id = str(uuid.uuid4())
+
+        initialize_status(
+            session_id=session_id,
+            permission=permission,
+            interval_seconds=interval,
+        )
+
+        dashboard_process = start_process(
+            "dashboard.server",
+            session_id,
+        )
+
+        wait_for_dashboard(
+            dashboard_url,
+            dashboard_process,
+        )
+
+        if permission["allowed"]:
+
+            try:
+                monitor_process = start_process(
+                    "app.monitor_launcher",
+                    session_id,
+                )
+
+            except OSError:
+                update_status(
+                    session_id,
+                    collector_status="error",
+                    message=(
+                        "The Windows collector "
+                        "could not start."
+                    ),
+                )
+
+        window_title = (
+            f"AllamSec {APP_VERSION} - "
+            "Security Operations Center"
+        )
+
+        if monitor_process is None:
+            window_title += " | Monitoring inactive"
+
+        webview.create_window(
+            title=window_title,
+            url=dashboard_url,
+            width=1400,
+            height=900,
+            min_size=(1000, 650),
+            resizable=True,
+            background_color="#0B1220",
+        )
+
+        webview.start(
+            gui="edgechromium",
+            debug=False,
+            private_mode=True,
+        )
 
     except KeyboardInterrupt:
-        print("\nShutdown requested.")
+        pass
 
-    except (OSError, ValueError, RuntimeError) as exc:
-        print(f"\nAllamSec startup error: {exc}", file=sys.stderr)
+    except Exception as exc:
+
+        show_error(
+            f"AllamSec could not start.\n\n{exc}"
+        )
+
         return 1
 
     finally:
-        stop_process(monitor_process, "Windows monitor")
-        stop_process(dashboard_process, "Security dashboard")
-        print("AllamSec stopped.")
+
+        try:
+            stop_process(
+                monitor_process,
+                "Windows monitor",
+            )
+
+        finally:
+            try:
+                stop_process(
+                    dashboard_process,
+                    "Security dashboard",
+                )
+
+            finally:
+                if session_id:
+                    update_status(
+                        session_id,
+                        collector_status="inactive",
+                        message=(
+                            "AllamSec desktop "
+                            "session closed."
+                        ),
+                    )
 
     return 0
 
 
 def run_component():
-    """Route packaged executable arguments to the correct component."""
-    if getattr(sys, "frozen", False):
-        if len(sys.argv) > 1 and sys.argv[1] == "--dashboard":
-            from dashboard.server import main as dashboard_main
+    """Route packaged executable arguments."""
 
-            sys.argv = [sys.argv[0]] + sys.argv[2:]
+    if IS_FROZEN and len(sys.argv) > 1:
+
+        if sys.argv[1] == "--dashboard":
+
+            from dashboard.server import (
+                main as dashboard_main,
+            )
+
+            sys.argv = [
+                sys.argv[0]
+            ] + sys.argv[2:]
+
             return dashboard_main()
 
-        if len(sys.argv) > 1 and sys.argv[1] == "--monitor":
-            from app.monitor_launcher import main as monitor_main
+        if sys.argv[1] == "--monitor":
 
-            sys.argv = [sys.argv[0]] + sys.argv[2:]
+            from app.monitor_launcher import (
+                main as monitor_main,
+            )
+
+            sys.argv = [
+                sys.argv[0]
+            ] + sys.argv[2:]
+
             return monitor_main()
 
     return main()
 
 
-
 if __name__ == "__main__":
-    run_component()
+    sys.exit(run_component())

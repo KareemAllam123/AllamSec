@@ -3,6 +3,9 @@ from app.config_manager import load_config
 """AllamSec security monitoring web dashboard."""
 
 import json
+import os
+
+from app.monitoring_status import get_monitoring_health
 from contextlib import closing
 
 from database.db_manager import DEFAULT_DB_PATH
@@ -33,7 +36,7 @@ from database.db_manager import (
 )
 
 
-APP_VERSION = "1.1.0"
+APP_VERSION = "1.2.0"
 
 
 def create_app(db_path=None):
@@ -538,6 +541,26 @@ def create_app(db_path=None):
             "version": APP_VERSION,
             "status": "online",
         })
+
+    @app.get("/api/monitoring-status")
+    def api_monitoring_status():
+        """Return live desktop monitoring health."""
+
+        session_id = os.environ.get(
+            "ALLAMSEC_SESSION_ID"
+        )
+
+        status = get_monitoring_health(
+            session_id
+        )
+
+        status["dashboard_status"] = "online"
+
+        response = jsonify(status)
+
+        response.headers["Cache-Control"] = "no-store"
+
+        return response
 
     @app.get("/windows-events")
     def windows_events_page():

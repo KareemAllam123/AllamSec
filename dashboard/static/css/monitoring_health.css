@@ -1,0 +1,144 @@
+.monitoring-health {
+    background: #111827;
+    border: 1px solid #263449;
+    border-radius: 14px;
+    padding: 24px;
+    margin-bottom: 24px;
+    color: #e2e8f0;
+}
+
+.mh-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    margin-bottom: 22px;
+}
+
+.mh-header h2 {
+    font-size: 20px;
+    font-weight: 600;
+    margin: 0 0 6px;
+    color: #f1f5f9;
+}
+
+.mh-header p {
+    color: #94a3b8;
+    font-size: 13px;
+    margin: 0;
+}
+
+.mh-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 13px;
+    border-radius: 20px;
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+    background: #1e293b;
+}
+
+.mh-status::before {
+    content: "";
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: currentColor;
+}
+
+.mh-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 14px;
+}
+
+.mh-card {
+    background: #0b1220;
+    border: 1px solid #253247;
+    border-radius: 10px;
+    padding: 16px;
+    min-width: 0;
+}
+
+.mh-card span,
+.mh-last-collection span {
+    display: block;
+    color: #94a3b8;
+    font-size: 12px;
+    margin-bottom: 9px;
+}
+
+.mh-card strong {
+    display: block;
+    font-size: 18px;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.mh-last-collection {
+    background: #0b1220;
+    border: 1px solid #253247;
+    border-radius: 10px;
+    padding: 16px;
+    margin-top: 16px;
+}
+
+.mh-last-collection strong {
+    font-size: 15px;
+    font-weight: 500;
+}
+
+.mh-message {
+    padding: 14px 16px;
+    margin-top: 16px;
+    border: 1px solid currentColor;
+    border-radius: 8px;
+    font-size: 13px;
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+}
+
+.monitoring-health .good {
+    color: #4ade80;
+}
+
+.monitoring-health .warning {
+    color: #fbbf24;
+}
+
+.monitoring-health .danger {
+    color: #f87171;
+}
+
+.monitoring-health .neutral {
+    color: #94a3b8;
+}
+
+.monitoring-health .info {
+    color: #60a5fa;
+}
+
+.mh-footer {
+    margin-top: 16px;
+    color: #64748b;
+    font-size: 12px;
+}
+
+@media (max-width: 1200px) {
+    .mh-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 650px) {
+    .mh-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .mh-header {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+}

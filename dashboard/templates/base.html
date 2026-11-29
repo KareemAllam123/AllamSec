@@ -9,6 +9,9 @@
 
     <link rel="stylesheet"
           href="{{ url_for('static', filename='css/style.css') }}">
+
+          <link rel="stylesheet"
+      href="{{ url_for('static', filename='css/monitoring_health.css') }}">
 </head>
 
 <body>
@@ -125,5 +128,7 @@
         </div>
 
     </div>
+    <script src="{{ url_for('static', filename='js/monitoring_health.js') }}"
+        defer></script>
 </body>
 </html>

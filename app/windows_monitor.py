@@ -1,10 +1,16 @@
-
 """Checkpoint-based Windows Security monitoring for AllamSec."""
 
 import argparse
 import logging
+import os
 import time
 from pathlib import Path
+
+from app.monitoring_status import (
+    update_status,
+    record_collection_success,
+    record_collection_failure,
+)
 
 from app.windows_checkpoint import (
     DEFAULT_CHECKPOINT_PATH,
@@ -196,11 +202,22 @@ def monitor_windows(
             "max_cycles must be at least 1."
         )
 
+    session_id = os.environ.get(
+        "ALLAMSEC_SESSION_ID"
+    )
+
     logger.info("AllamSec Windows monitoring started.")
     logger.info("Collection interval: %s seconds", interval)
     logger.info("Checkpoint: %s", checkpoint_path)
 
     cycles = 0
+
+    update_status(
+        session_id,
+        collector_status="starting",
+        interval_seconds=interval,
+        message="Windows monitoring is starting.",
+    )
 
     try:
         while True:
@@ -211,6 +228,11 @@ def monitor_windows(
                 cycles,
             )
 
+            update_status(
+                session_id,
+                collector_status="collecting",
+                message="Collecting Windows Security events.",
+            )
 
             try:
                 batch_options = {
@@ -231,7 +253,14 @@ def monitor_windows(
                         "minimum_severity": minimum_severity,
                     })
 
-                results = process_windows_batch(**batch_options)
+                results = process_windows_batch(
+                    **batch_options
+                )
+
+                record_collection_success(
+                    session_id,
+                    results,
+                )
 
                 logger.info(
                     "Collected=%s | New=%s | "
@@ -248,23 +277,42 @@ def monitor_windows(
                 )
 
             except (RuntimeError, OSError, ValueError):
-                logger.exception("Windows event collection failed.")
+                logger.exception(
+                    "Windows event collection failed."
+                )
+
+                record_collection_failure(
+                    session_id
+                )
 
                 if max_cycles is not None:
                     raise
 
-            if max_cycles is not None and cycles >= max_cycles:
+            if (
+                max_cycles is not None
+                and cycles >= max_cycles
+            ):
                 break
 
             time.sleep(interval)
 
     except KeyboardInterrupt:
-        logger.info("Monitoring stopped by user.")
+        logger.info(
+            "Monitoring stopped by user."
+        )
+
+    finally:
+        update_status(
+            session_id,
+            collector_status="inactive",
+            message="Monitoring has stopped.",
+        )
 
     logger.info(
         "AllamSec monitoring finished after %s cycles.",
         cycles,
     )
+
 
 
 def main():
