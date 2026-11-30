@@ -1,55 +1,115 @@
-
 # Installing AllamSec
 
-AllamSec is a Python-based security monitoring application that analyzes authentication events, detects suspicious activity, and displays security alerts through a local web dashboard.
+AllamSec is an open-source Windows security monitoring
+and threat detection application that collects authentication
+events, analyzes suspicious activity, and displays security
+information through a dedicated desktop interface.
 
 ## System Requirements
 
-- Windows 10 or Windows 11
-- Python 3 installed with the `py` launcher or available through PATH
-- Internet access during installation
-- Windows Security event log access for live monitoring
+### Microsoft Store Installation
 
-## Installation
+- Windows 10 version 2004 or later, or Windows 11.
+- Compatible x64 Windows computer.
+- Microsoft Edge WebView2 Runtime.
+- Appropriate Windows Security Event Log permissions
+  for live monitoring.
 
-### Option 1: Windows installer
+Python does not need to be installed separately when
+using the packaged application.
 
-1. Download the latest AllamSec release ZIP from GitHub.
-2. Extract the ZIP into a folder.
-3. Open the extracted folder.
-4. Run `setup.bat` if Windows permits it.
-5. Wait for installation to finish.
+### Source Code Installation
 
-The installer creates a virtual environment, installs dependencies, and initializes the database.
+- Windows 10 or Windows 11.
+- Python 3.13 recommended.
+- Microsoft Edge WebView2 Runtime.
+- Internet access for installing dependencies.
+- Appropriate Windows event-log permissions.
 
-### Option 2: Manual PowerShell installation
+## Option 1: Microsoft Store (Recommended)
 
-Use this method if the batch installer is blocked or unavailable.
+AllamSec is available through the Microsoft Store:
 
-Open PowerShell and navigate to the extracted AllamSec folder.
+https://apps.microsoft.com/detail/9N3CGK033SNT
 
-Run:
+1. Open the AllamSec Microsoft Store listing.
+2. Select Install or Get.
+3. Wait for installation to complete.
+4. Launch AllamSec from the Start menu.
+5. Review the monitoring health dashboard.
+6. Configure monitoring permissions if necessary.
+
+The Microsoft Store provides application installation
+and updates through its distribution system.
+
+The available version may vary while updates undergo
+Microsoft Store certification.
+
+## Option 2: Standalone Windows Installer
+
+Available Windows distribution packages can be found at:
+
+https://github.com/KareemAllam123/AllamSec/releases
+
+If a standalone installer is available:
+
+1. Download the installer from the official release page.
+2. Review the release information.
+3. Run the installer if permitted by Windows security policies.
+4. Follow the installation instructions.
+5. Launch AllamSec from the Start menu.
+
+Standalone Windows binaries may be unsigned and blocked
+by Windows application-control policies.
+
+Do not disable Windows Smart App Control, antivirus
+software, or other security protections to install AllamSec.
+
+Use the Microsoft Store or an authorized source installation
+method instead.
+
+## Option 3: Install from Source
+
+Download the source code from GitHub Releases or clone
+the repository using regular PowerShell:
 
 ```powershell
-py -3 -m venv .venv
+git clone https://github.com/KareemAllam123/AllamSec.git
+cd AllamSec
+```
+
+Create a Python virtual environment:
+
+```powershell
+py -3.13 -m venv .venv
+```
+
+Install dependencies:
+
+```powershell
 .\.venv\Scripts\python.exe -m pip install --upgrade pip
+
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+```
+
+Initialize the database:
+
+```powershell
 .\.venv\Scripts\python.exe -c "from database.db_manager import initialize_database; initialize_database()"
 ```
 
-If the `py` launcher is unavailable, use a working Python 3 installation to create the virtual environment.
-
-These commands do not require activating the virtual environment or changing PowerShell execution policies.
-
-Do not disable Windows Smart App Control or other security protections to install AllamSec. If Windows blocks a downloaded file, use an installation method permitted by your organization's security policy.
+These commands do not require activating the virtual
+environment or changing PowerShell execution policies.
 
 ## Starting AllamSec
 
-### Recommended: Combined launcher
+### Packaged Application
 
-Open PowerShell in the AllamSec folder.
+Launch AllamSec from the Windows Start menu.
 
-Run:
+### Source Installation
+
+Open regular PowerShell inside the project directory:
 
 ```powershell
 .\.venv\Scripts\python.exe start_allamsec.py
@@ -57,93 +117,335 @@ Run:
 
 The launcher:
 
-- Starts the local security dashboard.
-- Opens the dashboard in your default browser.
-- Checks whether administrator privileges are available.
-- Starts Windows Security monitoring when running with administrator privileges.
-- Keeps the dashboard available without administrator privileges, but does not start the monitor.
+- Starts the local dashboard backend.
+- Checks Windows Security Event Log access.
+- Starts monitoring when access is available.
+- Opens the dedicated AllamSec desktop window.
+- Manages application background processes.
 
-Dashboard address:
+The dashboard remains available even when Windows
+Security monitoring permissions are unavailable.
 
-http://127.0.0.1:5000
+The application does not automatically request
+administrator privileges.
 
-For live Windows Security monitoring, open PowerShell using **Run as administrator**, navigate to the AllamSec folder, and run the same command.
+## Configure Windows Monitoring Permissions
 
-The launcher does not automatically request elevation.
+AllamSec supports non-administrator monitoring when
+the current Windows account has the required
+Security Event Log access.
 
-### Start components separately
+If monitoring is inactive because of insufficient
+permissions, the dashboard provides configuration
+instructions.
 
-To start only the dashboard:
+### Step 1: Identify Your Windows Account
+
+Open regular PowerShell:
 
 ```powershell
-.\.venv\Scripts\python.exe -m dashboard.server
+whoami
 ```
 
-To start only the Windows Security monitor:
+Copy the account name displayed.
+
+### Step 2: Delegate Event Log Reading Permissions
+
+Only perform this step on a computer you own or
+are authorized to administer.
+
+Open PowerShell as Administrator.
+
+Run:
 
 ```powershell
-.\.venv\Scripts\python.exe -m app.monitor_launcher
+Add-LocalGroupMember -SID "S-1-5-32-573" -Member "COMPUTER\Username"
 ```
 
-The monitor may require an administrator PowerShell window or appropriate event-log permissions.
+Replace `COMPUTER\Username` with the account name
+returned by the previous command.
 
-The original `start_allamsec.bat` and `start_monitor.bat` scripts remain available where permitted by Windows security settings.
+This adds the account to the Windows Event Log
+Readers group.
 
-## Configuration
+### Step 3: Refresh Windows Account Permissions
 
-Edit `config.json` to customize:
+1. Close AllamSec.
+2. Sign out of Windows.
+3. Sign back in.
+4. Launch AllamSec normally.
 
-- Monitoring interval and maximum event batch size
-- Brute-force detection threshold
-- Detection time window
-- Email notification preferences
-- Local dashboard host and port
+Restarting the computer also refreshes the account's
+permissions.
 
-Restart AllamSec after changing configuration.
+### Step 4: Verify Monitoring
+
+Review the monitoring health dashboard.
+
+When monitoring is operational, the dashboard should
+indicate that:
+
+- The dashboard is online.
+- Security Event Log access is granted.
+- The collector is active after a successful collection.
+- Collection cycles are completing.
+- Collection errors are not increasing.
+
+The first collection may take additional time depending
+on the number of available Windows Security events.
+
+### Permission Scope
+
+Event Log Readers membership grants account-level
+access to permitted Windows event logs.
+
+This permission is not exclusive to AllamSec.
+
+On managed computers, contact your system administrator
+before changing Windows account permissions.
+
+Some organizational security policies may prevent
+delegated Security Event Log access.
+
+### Remove Delegated Permissions
+
+To remove membership specifically added for AllamSec,
+open Administrator PowerShell and run:
+
+```powershell
+Remove-LocalGroupMember -SID "S-1-5-32-573" -Member "COMPUTER\Username"
+```
+
+Replace the account name with your Windows account.
+
+Sign out and sign back in afterward.
+
+Do not remove existing organizational permissions
+without authorization.
+
+## Application Configuration
+
+AllamSec supports configurable monitoring and
+detection settings.
+
+| Setting | Default |
+|---|---|
+| Monitoring interval | 60 seconds |
+| Maximum events per batch | 500 |
+| Failed login threshold | 5 |
+| Detection window | 60 seconds |
+| Minimum notification severity | HIGH |
+| Email notifications | Disabled |
+| Dashboard host | 127.0.0.1 |
+| Dashboard port | 5000 |
+
+Source installations use the project configuration file:
+
+```text
+config.json
+```
+
+Packaged installations use the application data directory
+for writable configuration and monitoring data.
+
+Restart AllamSec after modifying its configuration.
+
+## Application Data
+
+Packaged installations use:
+
+```text
+%LOCALAPPDATA%\AllamSec
+```
+
+This directory may contain:
+
+- Security event databases.
+- Monitoring checkpoints.
+- Application configuration.
+- Runtime logs.
+- Monitoring health information.
+
+To open this directory, press Windows + R and enter:
+
+```text
+%LOCALAPPDATA%\AllamSec
+```
+
+Security event data may contain sensitive authentication
+information. Protect this directory from unauthorized access.
 
 ## Notifications
 
 Email notifications are disabled by default.
 
-AllamSec can create notification previews without sending real emails. Email delivery requires additional SMTP configuration.
+AllamSec can generate notification previews without
+sending actual emails.
+
+Email delivery requires additional SMTP configuration.
+
+Optional email notifications may transmit security
+alert information to the configured email provider.
+
+See [PRIVACY.md](PRIVACY.md) for additional information.
 
 ## Stopping AllamSec
 
-Press `Ctrl+C` in the PowerShell window running the combined launcher.
+Close the AllamSec desktop application window.
 
-The launcher requests shutdown of its dashboard and monitoring subprocesses.
+The launcher stops the dashboard and monitoring
+processes that it started.
 
-## Security Notes
+When running individual components manually, press
+Ctrl+C in their respective PowerShell windows.
 
-- AllamSec is intended for educational use and security monitoring.
-- It does not replace professional endpoint protection or enterprise security monitoring.
-- Keep the dashboard bound to `127.0.0.1`.
-- Do not expose the dashboard directly to the internet.
-- Only monitor systems and event logs you are authorized to access.
-- Run with administrator privileges only when necessary for event collection.
+## Advanced: Starting Components Separately
+
+These commands are primarily intended for development
+and troubleshooting.
+
+### Dashboard Only
+
+```powershell
+.\.venv\Scripts\python.exe -m dashboard.server
+```
+
+### Windows Monitor Only
+
+```powershell
+.\.venv\Scripts\python.exe -m app.monitor_launcher
+```
+
+The monitor requires appropriate Windows Security
+Event Log access.
 
 ## Troubleshooting
 
-### Dashboard does not open
+### Application Does Not Open
 
-Check the dashboard URL in `config.json`. Make sure another application is not already using the configured port.
+- Verify that Microsoft Edge WebView2 Runtime is installed.
+- Check whether another application is using the configured
+  dashboard port.
+- Review the application runtime logs.
+- Confirm that Windows security policies permit the
+  application to execute.
 
-### Python is not recognized
+### Monitoring Is Inactive
 
-Install a supported Python 3 version and ensure Python or the `py` launcher is accessible.
+Review the monitoring health dashboard.
 
-### Windows Security events cannot be accessed
+If Security Event Log access is denied, follow the
+documented permission configuration instructions.
 
-Verify that the PowerShell window has the required event-log permissions.
+If permissions were recently changed, sign out and
+sign back in before restarting AllamSec.
 
-### Windows blocks a batch file
+### Monitoring Is Active but No New Events Appear
 
-Do not disable Windows security protections. Use the documented manual PowerShell installation and Python launch commands where permitted.
+Windows Security events are collected periodically.
 
-### Monitoring does not start
+New events may not be available during every collection
+cycle.
 
-If the launcher reports that administrator access is unavailable, restart it from an administrator PowerShell window if you are authorized to do so.
+Verify that collection cycles are completing and that
+the last successful collection time is updating.
 
-### Installation fails
+AllamSec currently collects supported authentication
+events 4624 and 4625.
 
-Review the PowerShell error messages, confirm Python is installed correctly, and check internet access for dependency installation.
+### Dashboard Port Is Already in Use
+
+The default dashboard port is 5000.
+
+Use regular PowerShell to inspect the port:
+
+```powershell
+Get-NetTCPConnection -LocalPort 5000 -State Listen -ErrorAction SilentlyContinue
+```
+
+Close the application using the port if appropriate,
+or configure AllamSec to use another available port.
+
+Do not terminate unfamiliar system processes.
+
+### Python Is Not Recognized
+
+Install a supported Python version and ensure that
+the Python launcher is available.
+
+This troubleshooting step applies to source installations.
+
+### Windows Blocks an Installer
+
+Do not disable Windows security protections.
+
+Use the Microsoft Store or another authorized
+installation method.
+
+### Runtime Logs
+
+For packaged installations, inspect:
+
+```text
+%LOCALAPPDATA%\AllamSec\logs
+```
+
+Available logs may include:
+
+- desktop.log
+- dashboard.log
+- monitor.log
+
+For source installations, inspect the project's logs
+directory.
+
+Review logs for errors before reporting an issue.
+
+Remove sensitive information before sharing logs publicly.
+
+## Uninstalling AllamSec
+
+For Microsoft Store installations:
+
+1. Open Windows Settings.
+2. Navigate to Apps and Installed Apps.
+3. Locate AllamSec.
+4. Select Uninstall.
+
+Standalone installations can also be removed using
+their registered Windows uninstaller.
+
+Review whether any application data remains after
+uninstallation.
+
+Do not delete security records that must be retained
+under organizational or legal requirements.
+
+Delegated Windows Event Log Readers membership is
+managed separately from application installation.
+
+## Security Notes
+
+- Only monitor systems you are authorized to access.
+- Follow the principle of least privilege.
+- Keep the dashboard bound to 127.0.0.1.
+- Do not expose the dashboard directly to the internet.
+- Protect stored authentication events and security logs.
+- Do not disable Windows security protections.
+- Review detected threats before drawing conclusions.
+
+AllamSec is a defensive monitoring and investigation
+application. It does not replace professional endpoint
+protection or enterprise security monitoring.
+
+## Support
+
+Report bugs and installation problems at:
+
+https://github.com/KareemAllam123/AllamSec/issues
+
+Include the application version, Windows version,
+installation method, and relevant error information.
+
+Do not publicly share passwords, credentials, private
+security logs, or other sensitive information.
