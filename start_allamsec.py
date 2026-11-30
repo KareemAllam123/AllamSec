@@ -30,6 +30,10 @@ from app.monitoring_status import (
     update_status,
 )
 
+from app.runtime_logging import (
+    configure_runtime_streams,
+)
+
 
 APP_VERSION = "1.2.0"
 PROJECT_ROOT = INSTALL_ROOT
@@ -357,6 +361,8 @@ def run_component():
 
         if sys.argv[1] == "--dashboard":
 
+            configure_runtime_streams("dashboard")
+
             from dashboard.server import (
                 main as dashboard_main,
             )
@@ -369,6 +375,8 @@ def run_component():
 
         if sys.argv[1] == "--monitor":
 
+            configure_runtime_streams("monitor")
+
             from app.monitor_launcher import (
                 main as monitor_main,
             )
@@ -378,6 +386,8 @@ def run_component():
             ] + sys.argv[2:]
 
             return monitor_main()
+
+    configure_runtime_streams("desktop")
 
     return main()
 

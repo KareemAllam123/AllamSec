@@ -32,6 +32,10 @@ jobs:
         shell: pwsh
         run: python -m pytest -q
 
+      - name: Generate third-party license notices
+        shell: pwsh
+        run: python packaging/windows/generate_notices.py
+
       - name: Build AllamSec executable
         shell: pwsh
         run: |
@@ -77,14 +81,14 @@ jobs:
             throw "Inno Setup compilation failed."
           }
 
-          if (-not (Test-Path "installer-output\AllamSec-Setup-v1.1.0.exe")) {
+          if (-not (Test-Path "installer-output\AllamSec-Setup-v1.2.0.exe")) {
             throw "Windows installer was not created."
           }
 
       - name: Test Windows installer
         shell: pwsh
         run: |
-          $installer = Join-Path $PWD "installer-output\AllamSec-Setup-v1.1.0.exe"
+          $installer = Join-Path $PWD "installer-output\AllamSec-Setup-v1.2.0.exe"
           $installDir = Join-Path $env:RUNNER_TEMP "AllamSecInstallTest"
           $setupLog = Join-Path $env:RUNNER_TEMP "allamsec-setup.log"
 
@@ -142,7 +146,7 @@ jobs:
       - name: Test installed AllamSec dashboard
         shell: pwsh
         run: |
-          $installer = Join-Path $PWD "installer-output\AllamSec-Setup-v1.1.0.exe"
+          $installer = Join-Path $PWD "installer-output\AllamSec-Setup-v1.2.0.exe"
           $installDir = Join-Path $env:RUNNER_TEMP "AllamSecDashboardTest"
           $setupLog = Join-Path $env:RUNNER_TEMP "allamsec-dashboard-setup.log"
           $app = Join-Path $installDir "AllamSec.exe"
@@ -238,7 +242,7 @@ jobs:
       - name: Upload Windows installer
         uses: actions/upload-artifact@v4
         with:
-          name: AllamSec-Windows-Installer-v1.1.0
-          path: installer-output/AllamSec-Setup-v1.1.0.exe
+          name: AllamSec-Windows-Installer-v1.2.0
+          path: installer-output/AllamSec-Setup-v1.2.0.exe
           if-no-files-found: error
           retention-days: 30

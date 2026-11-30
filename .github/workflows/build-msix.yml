@@ -32,6 +32,10 @@ jobs:
       - name: Generate MSIX assets
         run: python packaging/msix/generate_assets.py
 
+      - name: Generate third-party license notices
+        shell: pwsh
+        run: python packaging/windows/generate_notices.py
+
       - name: Build AllamSec executable
         shell: pwsh
         run: |
@@ -106,7 +110,7 @@ jobs:
 
           & "$env:MAKEAPPX_PATH" pack `
             /d "$env:RUNNER_TEMP\AllamSecMSIX" `
-            /p "msix-output\AllamSec-v1.1.0-x64.msix" `
+            /p "msix-output\AllamSec-v1.2.0-x64.msix" `
             /o
 
           if ($LASTEXITCODE -ne 0) {
@@ -118,7 +122,7 @@ jobs:
       - name: Verify MSIX package contents
         shell: pwsh
         run: |
-          $package = "msix-output\AllamSec-v1.1.0-x64.msix"
+          $package = "msix-output\AllamSec-v1.2.0-x64.msix"
           $verify = "$env:RUNNER_TEMP\AllamSecVerify"
 
           & "$env:MAKEAPPX_PATH" unpack `
@@ -186,7 +190,7 @@ jobs:
           $testPackage = "$env:RUNNER_TEMP\AllamSec-Test.msix"
 
           Copy-Item `
-            "msix-output\AllamSec-v1.1.0-x64.msix" `
+            "msix-output\AllamSec-v1.2.0-x64.msix" `
             $testPackage -Force
 
           & $signTool sign `
@@ -320,11 +324,11 @@ jobs:
       - name: Generate SHA256 checksum
         shell: pwsh
         run: |
-          $package = "msix-output\AllamSec-v1.1.0-x64.msix"
+          $package = "msix-output\AllamSec-v1.2.0-x64.msix"
 
           $hash = Get-FileHash $package -Algorithm SHA256
 
-          "$($hash.Hash)  AllamSec-v1.1.0-x64.msix" |
+          "$($hash.Hash)  AllamSec-v1.2.0-x64.msix" |
             Set-Content "msix-output\SHA256SUMS.txt"
 
           Write-Host $hash.Hash
@@ -332,6 +336,6 @@ jobs:
       - name: Upload MSIX artifact
         uses: actions/upload-artifact@v4
         with:
-          name: AllamSec-MSIX-v1.1.0-x64
+          name: AllamSec-MSIX-v1.2.0-x64
           path: msix-output/
           if-no-files-found: error

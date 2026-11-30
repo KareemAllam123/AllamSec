@@ -1,6 +1,5 @@
-
 #define MyAppName "AllamSec"
-#define MyAppVersion "1.1.0"
+#define MyAppVersion "1.2.0"
 #define MyAppPublisher "AllamSec"
 #define MyAppExeName "AllamSec.exe"
 #define BuildDir GetEnv("LOCALAPPDATA") + "\AllamSecDist\AllamSec"
@@ -10,10 +9,11 @@ AppId={{A5B97A3E-7B52-48D1-A2C9-6B7E4F2D1A10}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppPublisher={#MyAppPublisher}
-DefaultDirName={autopf}\AllamSec-v1.1.0
-DefaultGroupName=AllamSec v1.1.0
+DefaultDirName={autopf}\AllamSec
+DefaultGroupName=AllamSec
 OutputDir=installer-output
-OutputBaseFilename=AllamSec-Setup-v1.1.0
+OutputBaseFilename=AllamSec-Setup-v1.2.0
+SetupIconFile=packaging\windows\AllamSec.ico
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
@@ -22,6 +22,10 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 UninstallDisplayIcon={app}\{#MyAppExeName}
 CloseApplications=yes
+VersionInfoVersion=1.2.0.0
+VersionInfoDescription=AllamSec Security Operations Center
+VersionInfoProductName=AllamSec
+VersionInfoProductVersion=1.2.0
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
@@ -35,7 +39,7 @@ Source: "{#BuildDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs c
 [Icons]
 Name: "{group}\AllamSec"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; IconFilename: "{app}\{#MyAppExeName}"
 Name: "{group}\Uninstall AllamSec"; Filename: "{uninstallexe}"
-Name: "{autodesktop}\AllamSec v1.1.0"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; IconFilename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
+Name: "{autodesktop}\AllamSec"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; IconFilename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\{#MyAppExeName}"; Description: "Launch AllamSec"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#MyAppExeName}"; Description: "Launch AllamSec"; Flags: nowait postinstall skipifsilent runasoriginaluser

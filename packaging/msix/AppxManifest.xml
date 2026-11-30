@@ -9,7 +9,7 @@
     <Identity
         Name="KareemAllam.AllamSec"
         Publisher="CN=8D244EC8-71A0-4069-9344-7E105FE01750"
-        Version="1.1.0.0"
+        Version="1.2.0.0"
         ProcessorArchitecture="x64" />
 
     <Properties>

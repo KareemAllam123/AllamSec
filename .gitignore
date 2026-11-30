@@ -165,3 +165,6 @@ htmlcov/
 # PyInstaller generated files
 /build/
 /dist/
+
+# Generated third-party license notices
+/THIRD_PARTY_NOTICES.txt
