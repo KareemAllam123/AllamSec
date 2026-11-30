@@ -270,6 +270,8 @@ jobs:
             }
 
             Write-Host "PASS: Installed MSIX dashboard returned HTTP 200."
+
+            & ".\packaging\windows\test_desktop.ps1" -InstallLocation $package.InstallLocation -ExpectedVersion "1.2.0"
           }
           finally {
             Get-Process -Name "AllamSec" `

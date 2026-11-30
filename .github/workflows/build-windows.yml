@@ -208,6 +208,8 @@ jobs:
 
             Write-Host "PASS: Installed AllamSec launched."
             Write-Host "PASS: Dashboard returned HTTP 200 at $url"
+
+            & ".\packaging\windows\test_desktop.ps1" -InstallLocation $installDir -ExpectedVersion "1.2.0"
           }
           finally {
             Get-CimInstance Win32_Process |
