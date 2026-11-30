@@ -1,4 +1,4 @@
-﻿param(
+param(
     [Parameter(Mandatory = $true)]
     [string]$InstallLocation,
 
@@ -90,6 +90,53 @@ Write-Host "PASS: Monitoring session initialized."
 Write-Host "Security log permission: $($status.permission_granted)"
 Write-Host "Collector status: $($status.collector_status)"
 
+# Verify successful monitoring collection.
+
+if ($status.permission_granted -eq $true) {
+
+    Write-Host "Waiting for first monitoring collection cycle..."
+
+    $deadline = (Get-Date).AddSeconds(120)
+    $collectionVerified = $false
+
+    while ((Get-Date) -lt $deadline) {
+
+        $status = Invoke-RestMethod `
+            -Uri "http://127.0.0.1:5000/api/monitoring-status" `
+            -TimeoutSec 5
+
+        if ($status.collector_status -eq "error") {
+            throw "Monitoring collector failed: $($status.message)"
+        }
+
+        if (
+            $status.collector_status -eq "active" -and
+            $status.completed_cycles -ge 1 -and
+            $status.last_successful_collection -and
+            $status.collection_errors -eq 0
+        ) {
+            $collectionVerified = $true
+            break
+        }
+
+        Start-Sleep -Seconds 2
+    }
+
+    if (!$collectionVerified) {
+        throw "Monitoring did not complete a successful collection cycle."
+    }
+
+    Write-Host "PASS: Monitoring collector is active."
+    Write-Host "PASS: First collection cycle completed."
+    Write-Host "Completed cycles: $($status.completed_cycles)"
+    Write-Host "Collection errors: $($status.collection_errors)"
+    Write-Host "Collected events: $($status.last_collected_events)"
+    Write-Host "Saved events: $($status.last_saved_events)"
+}
+else {
+    Write-Warning "Security log access unavailable. Live collection test skipped."
+}
+
 # Look for the native desktop window.
 
 $window = $null
@@ -165,4 +212,3 @@ if ($listeners) {
 
 Write-Host "PASS: Dashboard port released."
 Write-Host "PASS: Desktop verification completed."
-
