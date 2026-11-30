@@ -12,6 +12,93 @@
 
     const refreshInterval = 5000;
 
+        const setupPanel = document.getElementById(
+        "mh-permission-setup"
+    );
+
+    const setupInstructions = document.getElementById(
+        "mh-setup-instructions"
+    );
+
+    const configureButton = document.getElementById(
+        "mh-configure-button"
+    );
+
+    const copyButton = document.getElementById(
+        "mh-copy-command"
+    );
+
+    if (configureButton && setupInstructions) {
+
+        configureButton.addEventListener("click", () => {
+
+            const opening = setupInstructions.hidden;
+
+            setupInstructions.hidden = !opening;
+
+            configureButton.textContent = opening
+                ? "Hide Setup Instructions"
+                : "Configure Monitoring";
+
+            configureButton.setAttribute(
+                "aria-expanded",
+                String(opening)
+            );
+
+        });
+
+    }
+
+    if (copyButton) {
+
+        copyButton.addEventListener("click", async () => {
+
+            const command = document.getElementById(
+                "mh-permission-command"
+            );
+
+            const feedback = document.getElementById(
+                "mh-copy-feedback"
+            );
+
+            if (!command || !feedback) {
+                return;
+            }
+
+            try {
+
+                await navigator.clipboard.writeText(
+                    command.textContent.trim()
+                );
+
+                feedback.textContent =
+                    "Command copied. Replace the example account before running it.";
+
+            } catch (error) {
+
+                feedback.textContent =
+                    "Please select and copy the command manually.";
+
+            }
+
+        });
+
+    }
+
+    function updatePermissionSetup(data) {
+
+        if (!setupPanel) {
+            return;
+        }
+
+        setupPanel.hidden = !(
+            data.permission_granted === false
+            && data.permission_reason === "permission_denied"
+        );
+
+    }
+
+
     function setValue(id, value, color = "") {
 
         const element = document.getElementById(id);
@@ -51,6 +138,7 @@
     }
 
     function renderStatus(data) {
+        updatePermissionSetup(data);
 
         setValue(
             "mh-dashboard",
@@ -181,6 +269,10 @@
     }
 
     function renderUnavailable() {
+
+        if (setupPanel) {
+            setupPanel.hidden = true;
+        }
 
         setValue(
             "mh-overall",

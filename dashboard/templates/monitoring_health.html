@@ -68,6 +68,106 @@
         Checking monitoring status...
     </div>
 
+    <div id="mh-permission-setup" hidden>
+
+    <div class="mh-setup-actions">
+
+        <button
+            type="button"
+            class="mh-setup-button"
+            id="mh-configure-button"
+            aria-expanded="false"
+            aria-controls="mh-setup-instructions">
+            Configure Monitoring
+        </button>
+
+    </div>
+
+    <div
+        class="mh-setup-instructions"
+        id="mh-setup-instructions"
+        hidden>
+
+        <h3>Enable Windows Security Monitoring</h3>
+
+        <p>
+            AllamSec requires read access to Windows
+            Security event logs to detect authentication
+            threats.
+        </p>
+
+        <p>
+            Once access is configured, AllamSec can
+            monitor events without running as administrator.
+        </p>
+
+        <ol>
+            <li>
+                Open a regular PowerShell window and run
+                <code>whoami</code> to identify your
+                Windows account.
+            </li>
+
+            <li>
+                Open PowerShell as administrator.
+            </li>
+
+            <li>
+                Run the following command, replacing
+                COMPUTER\Username with your Windows
+                account from step 1.
+            </li>
+        </ol>
+
+        <pre id="mh-permission-command">Add-LocalGroupMember -SID "S-1-5-32-573" -Member "COMPUTER\Username"</pre>
+
+        <button
+            type="button"
+            class="mh-setup-button secondary"
+            id="mh-copy-command">
+            Copy Command
+        </button>
+
+        <p id="mh-copy-feedback" role="status"></p>
+
+        <ol start="4">
+            <li>Save your work and sign out of Windows.</li>
+            <li>Sign back into your Windows account.</li>
+            <li>Open AllamSec normally.</li>
+        </ol>
+
+        <div class="mh-setup-warning">
+            This permission applies to your Windows
+            account, not exclusively to AllamSec.
+            It grants broader event log reading access.
+            On managed computers, contact your system
+            administrator before making changes.
+        </div>
+
+        <details class="mh-revoke-details">
+
+            <summary>Remove monitoring permissions</summary>
+
+            <p>
+                To reverse this change, run the following
+                command in Administrator PowerShell,
+                using your Windows account:
+            </p>
+
+            <pre>Remove-LocalGroupMember -SID "S-1-5-32-573" -Member "COMPUTER\Username"</pre>
+
+            <p>
+                Sign out and back into Windows afterward.
+                Only remove membership that was added
+                specifically for this setup.
+            </p>
+
+        </details>
+
+    </div>
+
+</div>
+
     <div class="mh-footer">
         Automatically updated every 5 seconds
     </div>

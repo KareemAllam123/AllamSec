@@ -142,3 +142,119 @@
         flex-direction: column;
     }
 }
+
+/* Monitoring permission setup */
+
+#mh-permission-setup {
+    margin-top: 18px;
+}
+
+#mh-permission-setup[hidden],
+#mh-setup-instructions[hidden] {
+    display: none !important;
+}
+
+.mh-setup-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+}
+
+.mh-setup-button {
+    padding: 12px 18px;
+    border: 1px solid #315b80;
+    border-radius: 9px;
+    background: #1b3550;
+    color: #7dc5ff;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.2s ease;
+}
+
+.mh-setup-button:hover {
+    background: #25496b;
+}
+
+.mh-setup-button:focus-visible {
+    outline: 2px solid #60a5fa;
+    outline-offset: 3px;
+}
+
+.mh-setup-button.secondary {
+    background: #111827;
+    border-color: #374151;
+    color: #cbd5e1;
+}
+
+.mh-setup-button.secondary:hover {
+    background: #1e293b;
+}
+
+.mh-setup-instructions {
+    margin-top: 16px;
+    padding: 22px;
+    border: 1px solid #334155;
+    border-radius: 12px;
+    background: #0b1220;
+    color: #cbd5e1;
+    line-height: 1.7;
+}
+
+.mh-setup-instructions h3 {
+    margin-top: 0;
+    margin-bottom: 14px;
+    color: #f1f5f9;
+    font-size: 19px;
+}
+
+.mh-setup-instructions p {
+    margin: 10px 0;
+}
+
+.mh-setup-instructions ol {
+    padding-left: 24px;
+    margin: 16px 0;
+}
+
+.mh-setup-instructions li {
+    margin-bottom: 10px;
+}
+
+.mh-setup-instructions pre {
+    padding: 16px;
+    margin: 14px 0;
+    border: 1px solid #263449;
+    border-radius: 8px;
+    background: #070d18;
+    color: #93c5fd;
+    font-size: 13px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    user-select: text;
+}
+
+.mh-setup-warning {
+    margin-top: 18px;
+    padding: 14px;
+    border: 1px solid #92702b;
+    border-radius: 8px;
+    background: rgba(251, 191, 36, 0.05);
+    color: #fbbf24;
+    font-size: 13px;
+}
+
+.mh-revoke-details {
+    margin-top: 18px;
+    color: #94a3b8;
+}
+
+.mh-revoke-details summary {
+    cursor: pointer;
+}
+
+#mh-copy-feedback {
+    color: #4ade80;
+    font-size: 13px;
+}
