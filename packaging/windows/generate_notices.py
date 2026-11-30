@@ -7,6 +7,7 @@ from importlib.metadata import distributions
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 OUTPUT = PROJECT_ROOT / "THIRD_PARTY_NOTICES.txt"
+SUPPLEMENTARY_DIR = PROJECT_ROOT / "packaging" / "licenses"
 
 LICENSE_PREFIXES = (
     "license",
@@ -16,25 +17,54 @@ LICENSE_PREFIXES = (
     "copyright",
 )
 
+REQUIRED_SUPPLEMENTARY_FILES = (
+    "proxy_tools-LICENSE.txt",
+    "WebView2-1.0.3856.49-LICENSE.txt",
+    "WebView2-1.0.3856.49-NOTICE.txt",
+)
+
+
+def read_license(path):
+    """Read license text without modifying its contents."""
+    return path.read_text(encoding="utf-8-sig")
+
 
 def main():
     sections = [
         "ALLAMSEC - THIRD-PARTY LICENSE NOTICES",
         "=" * 70,
         "",
-        "This document contains notices collected from",
-        "the Python environment used to build AllamSec.",
+        "This document contains third-party license notices",
+        "collected from the AllamSec build environment.",
         "",
         f"Python version: {sys.version}",
         "",
         "The inclusion of a package does not necessarily",
         "mean that it is distributed with AllamSec.",
         "",
+        "Third-party components remain subject to their",
+        "respective licenses and copyright notices.",
+        "",
     ]
 
     package_count = 0
     license_count = 0
+    supplementary_count = 0
     missing = []
+    review_notes = []
+
+    for filename in REQUIRED_SUPPLEMENTARY_FILES:
+        path = SUPPLEMENTARY_DIR / filename
+
+        if not path.is_file():
+            raise FileNotFoundError(
+                f"Required supplementary license missing: {path}"
+            )
+
+        if not path.stat().st_size:
+            raise ValueError(
+                f"Supplementary license is empty: {path}"
+            )
 
     packages = sorted(
         distributions(),
@@ -58,15 +88,23 @@ def main():
         package_count += 1
         found = False
 
+        license_expression = dist.metadata.get(
+            "License-Expression"
+        )
+
+        if license_expression:
+            sections.extend([
+                f"License expression: {license_expression}",
+                "",
+            ])
+
         for entry in sorted(
             dist.files or [],
             key=str,
         ):
             filename = Path(str(entry)).name.lower()
 
-            if not filename.startswith(
-                LICENSE_PREFIXES
-            ):
+            if not filename.startswith(LICENSE_PREFIXES):
                 continue
 
             path = Path(dist.locate_file(entry))
@@ -75,11 +113,8 @@ def main():
                 continue
 
             try:
-                content = path.read_text(
-                    encoding="utf-8-sig",
-                    errors="replace",
-                )
-            except OSError:
+                content = read_license(path)
+            except (OSError, UnicodeError):
                 continue
 
             sections.extend([
@@ -92,6 +127,25 @@ def main():
             found = True
             license_count += 1
 
+        normalized_name = name.lower().replace("-", "_")
+
+        if normalized_name == "proxy_tools":
+            sections.extend([
+                "Published package license metadata:",
+                dist.metadata.get("License") or "Unavailable",
+                "",
+                "The upstream repository provides a BSD license.",
+                "The published package metadata identifies MIT.",
+                "Both records are retained for transparency.",
+                "",
+                "See the supplementary upstream license below.",
+                "",
+            ])
+
+            review_notes.append(
+                f"{name} {version}: MIT/BSD metadata discrepancy."
+            )
+
         if not found:
             license_text = dist.metadata.get("License")
 
@@ -102,29 +156,63 @@ def main():
                     "",
                 ])
 
-            missing.append(name)
+            if normalized_name == "proxy_tools":
+                sections.extend([
+                    "Supplementary upstream license available.",
+                    "License discrepancy requires review.",
+                    "",
+                ])
+            else:
+                missing.append(name)
 
-            sections.extend([
-                "No separate license file located.",
-                "Manual license review required.",
-                "",
-            ])
+                sections.extend([
+                    "No separate license file located.",
+                    "Manual license review required.",
+                    "",
+                ])
 
     sections.extend([
         "=" * 70,
-        "COLLECTION SUMMARY",
+        "SUPPLEMENTARY THIRD-PARTY LICENSES",
         "=" * 70,
-        f"Packages inspected: {package_count}",
-        f"License files collected: {license_count}",
         "",
-        "Packages requiring manual review:",
-        *missing,
     ])
+
+    sources = {
+        "proxy_tools-LICENSE.txt": (
+            "https://github.com/jtushman/proxy_tools"
+            "/blob/master/LICENSE.txt"
+        ),
+        "WebView2-1.0.3856.49-LICENSE.txt": (
+            "https://www.nuget.org/packages/"
+            "Microsoft.Web.WebView2/1.0.3856.49"
+        ),
+        "WebView2-1.0.3856.49-NOTICE.txt": (
+            "https://www.nuget.org/packages/"
+            "Microsoft.Web.WebView2/1.0.3856.49"
+        ),
+    }
+
+    for filename in REQUIRED_SUPPLEMENTARY_FILES:
+        path = SUPPLEMENTARY_DIR / filename
+
+        sections.extend([
+            "-" * 70,
+            f"File: {filename}",
+            f"Source: {sources[filename]}",
+            "-" * 70,
+            "",
+            read_license(path),
+            "",
+        ])
+
+        supplementary_count += 1
 
     python_root = Path(sys.base_prefix)
 
     python_licenses = sorted(
-        python_root.glob("LICENSE*")
+        path for path in python_root.glob("LICENSE*")
+        if path.is_file()
     )
 
     sections.extend([
@@ -135,21 +223,38 @@ def main():
     ])
 
     for path in python_licenses:
-        if path.is_file():
-            sections.extend([
-                f"Source: {path.name}",
-                "",
-                path.read_text(
-                    encoding="utf-8-sig",
-                    errors="replace",
-                ),
-                "",
-            ])
+        sections.extend([
+            f"Source: {path.name}",
+            "",
+            read_license(path),
+            "",
+        ])
 
     if not python_licenses:
-        sections.append(
-            "Python runtime license requires manual review."
+        review_notes.append(
+            "Python runtime license was not located."
         )
+
+    sections.extend([
+        "=" * 70,
+        "COLLECTION SUMMARY",
+        "=" * 70,
+        "",
+        f"Packages inspected: {package_count}",
+        f"Package license files collected: {license_count}",
+        f"Supplementary files collected: {supplementary_count}",
+        f"Python runtime license files: {len(python_licenses)}",
+        "",
+        "Packages without separate license files or supplements:",
+        *(missing or ["None"]),
+        "",
+        "Outstanding review notes:",
+        *(review_notes or ["None"]),
+        "",
+        "This document is an automated collection of notices.",
+        "It is not a certification of licensing compliance.",
+        "",
+    ])
 
     OUTPUT.write_text(
         "\n".join(sections),
@@ -159,14 +264,22 @@ def main():
     print("Third-party notices generated successfully.")
     print(f"Output: {OUTPUT}")
     print(f"Packages inspected: {package_count}")
-    print(f"License files collected: {license_count}")
+    print(f"Package license files collected: {license_count}")
+    print(f"Supplementary files collected: {supplementary_count}")
+    print(f"Python runtime license files: {len(python_licenses)}")
     print(f"File size: {OUTPUT.stat().st_size} bytes")
 
     if missing:
-        print("Packages requiring manual review:")
+        print("Packages requiring additional license files:")
 
         for name in missing:
             print(f"  - {name}")
+
+    if review_notes:
+        print("Outstanding review notes:")
+
+        for note in review_notes:
+            print(f"  - {note}")
 
 
 if __name__ == "__main__":
