@@ -334,7 +334,7 @@ jobs:
           Write-Host $hash.Hash
 
       - name: Upload MSIX artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: AllamSec-MSIX-v1.2.0-x64
           path: msix-output/
