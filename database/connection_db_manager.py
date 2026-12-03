@@ -1,5 +1,7 @@
 """Persistent network lifecycle storage for AllamSec."""
 
+from contextlib import nullcontext
+
 import json
 import math
 import re
@@ -602,6 +604,8 @@ def save_lifecycle_batch(
     lifecycles,
     collected_at,
     db_path=DEFAULT_DB_PATH,
+    *,
+    _connection=None,
 ):
     """Persist lifecycle changes in one transaction."""
 
@@ -645,7 +649,10 @@ def save_lifecycle_batch(
                 "Lifecycle event occurs after snapshot."
             )
 
-    initialize_connection_database(db_path)
+    if _connection is None:
+        initialize_connection_database(db_path)
+    elif not _connection.in_transaction:
+        raise ValueError("Shared connection requires an active transaction.")
 
     counts = {
         "inserted": 0,
@@ -653,10 +660,12 @@ def save_lifecycle_batch(
         "unchanged": 0,
     }
 
-    with database_connection(db_path) as connection:
+    with (database_connection(db_path) if _connection is None
+          else nullcontext(_connection)) as connection:
 
         # Acquire the write lock before checking state.
-        connection.execute("BEGIN IMMEDIATE")
+        if _connection is None:
+            connection.execute("BEGIN IMMEDIATE")
 
         state = connection.execute("""
             SELECT last_snapshot_at

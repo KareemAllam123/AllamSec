@@ -1,4 +1,7 @@
+
 """Persistent network monitoring storage for AllamSec."""
+
+from contextlib import nullcontext
 
 import ipaddress
 import sqlite3
@@ -382,6 +385,8 @@ def save_network_snapshot(
     snapshot_key=None,
     collected_at=None,
     db_path=DEFAULT_DB_PATH,
+    *,
+    _connection=None,
 ):
     """Save a complete network snapshot atomically."""
 
@@ -477,12 +482,17 @@ def save_network_snapshot(
         and record["pid"] > 0
     })
 
-    initialize_network_database(db_path)
+    if _connection is None:
+        initialize_network_database(db_path)
+    elif not _connection.in_transaction:
+        raise ValueError("Shared connection requires an active transaction.")
 
-    with database_connection(db_path) as connection:
+    with (database_connection(db_path) if _connection is None
+          else nullcontext(_connection)) as connection:
 
-        connection.execute("PRAGMA foreign_keys = ON")
-        connection.execute("BEGIN IMMEDIATE")
+        if _connection is None:
+            connection.execute("PRAGMA foreign_keys = ON")
+            connection.execute("BEGIN IMMEDIATE")
 
         existing = connection.execute("""
             SELECT id
