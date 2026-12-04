@@ -8,7 +8,12 @@ import time
 
 from datetime import datetime, timezone
 
-from app.paths import DEFAULT_DB_PATH
+from app.paths import DEFAULT_DB_PATH, DEFAULT_CONFIG_PATH
+
+from app.config_manager import (
+    load_config,
+    get_network_monitoring_settings,
+)
 from app.network_collector import collect_network_connections
 from app.process_resolver import enrich_network_records
 from app.connection_tracker import ConnectionTracker
@@ -543,6 +548,12 @@ def main():
     )
 
     parser.add_argument(
+        "--config",
+        default=str(DEFAULT_CONFIG_PATH),
+        help="Configuration file path",
+    )
+
+    parser.add_argument(
         "--db",
         default=str(DEFAULT_DB_PATH),
         help="Database file path",
@@ -551,7 +562,7 @@ def main():
     parser.add_argument(
         "--interval",
         type=float,
-        default=DEFAULT_INTERVAL_SECONDS,
+        default=None,
         help="Monitoring interval in seconds",
     )
 
@@ -565,13 +576,13 @@ def main():
     parser.add_argument(
         "--missing-tolerance",
         type=int,
-        default=DEFAULT_MISSING_TOLERANCE,
+        default=None,
     )
 
     parser.add_argument(
         "--max-monitoring-gap",
         type=int,
-        default=DEFAULT_MAX_MONITORING_GAP,
+        default=None,
     )
 
     parser.add_argument(
@@ -589,11 +600,42 @@ def main():
     )
 
     try:
+        config = load_config(args.config)
+
+        settings = get_network_monitoring_settings(
+            config
+        )
+
+        if not settings["enabled"]:
+            LOGGER.info(
+                "Network monitoring is disabled "
+                "by configuration."
+            )
+            return 0
+
+        interval = (
+            settings["interval_seconds"]
+            if args.interval is None
+            else args.interval
+        )
+
+        missing_tolerance = (
+            settings["missing_tolerance"]
+            if args.missing_tolerance is None
+            else args.missing_tolerance
+        )
+
+        max_monitoring_gap = (
+            settings["max_monitoring_gap"]
+            if args.max_monitoring_gap is None
+            else args.max_monitoring_gap
+        )
+
         monitor = NetworkMonitor(
             db_path=args.db,
-            interval_seconds=args.interval,
-            missing_tolerance=args.missing_tolerance,
-            max_monitoring_gap=args.max_monitoring_gap,
+            interval_seconds=interval,
+            missing_tolerance=missing_tolerance,
+            max_monitoring_gap=max_monitoring_gap,
         )
 
         statistics = monitor.run(
