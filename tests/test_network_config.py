@@ -1,4 +1,4 @@
-﻿"""Tests for AllamSec network monitoring configuration."""
+"""Tests for AllamSec network monitoring configuration."""
 
 import json
 import sys
@@ -499,6 +499,7 @@ def test_cli_receives_configuration(tmp_path, config):
             interval_seconds=15,
             missing_tolerance=4,
             max_monitoring_gap=300,
+            retention_settings=config["network_monitoring"],
         )
 
         monitor.return_value.run.assert_called_once_with(
@@ -562,6 +563,7 @@ def test_cli_overrides_configuration(tmp_path, config):
             interval_seconds=20.0,
             missing_tolerance=5,
             max_monitoring_gap=400,
+            retention_settings=config["network_monitoring"],
         )
 
 
@@ -593,6 +595,7 @@ def test_cli_partial_override(tmp_path, config):
             interval_seconds=25.0,
             missing_tolerance=2,
             max_monitoring_gap=180,
+            retention_settings=config["network_monitoring"],
         )
 
 
@@ -624,6 +627,17 @@ def test_cli_legacy_configuration(tmp_path, config):
             interval_seconds=10,
             missing_tolerance=2,
             max_monitoring_gap=180,
+            retention_settings={
+                "enabled": True,
+                "interval_seconds": 10,
+                "missing_tolerance": 2,
+                "max_monitoring_gap": 180,
+                "retention_days": 30,
+                "max_observations": 500000,
+                "max_snapshots": 200000,
+                "max_closed_lifecycles": 100000,
+                "cleanup_interval_seconds": 3600,
+            },
         )
 
 

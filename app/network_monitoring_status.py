@@ -1,4 +1,4 @@
-﻿"""Persistent network monitoring health for AllamSec."""
+"""Persistent network monitoring health for AllamSec."""
 
 import json
 import logging
@@ -13,6 +13,10 @@ from tempfile import NamedTemporaryFile
 from uuid import uuid4
 
 from app.paths import DEFAULT_DB_PATH
+
+from app.network_retention import (
+    default_retention_statistics,
+)
 
 
 LOGGER = logging.getLogger(__name__)
@@ -88,6 +92,7 @@ def default_network_status():
         "last_error": None,
         "last_cycle_duration_seconds": None,
         "last_cycle": None,
+        "retention": default_retention_statistics(),
     }
 
 
@@ -105,6 +110,143 @@ def parse_timestamp(value):
     return timestamp.astimezone(timezone.utc)
 
 
+def validate_retention_statistics(statistics):
+    """Validate persistent retention health information."""
+
+    if not isinstance(statistics, dict):
+        raise ValueError("Retention statistics must be an object.")
+
+    expected = default_retention_statistics()
+
+    if set(statistics) != set(expected):
+        raise ValueError("Invalid retention statistics fields.")
+
+    state = statistics["cleanup_status"]
+
+    if state not in {"idle", "running", "success", "error"}:
+        raise ValueError("Invalid retention cleanup status.")
+
+    counter_fields = (
+        "attempted_cleanups",
+        "completed_cleanups",
+        "failed_cleanups",
+        "consecutive_errors",
+        "total_deleted_snapshots",
+        "total_deleted_observations",
+        "total_deleted_lifecycles",
+    )
+
+    for field in counter_fields:
+        value = statistics[field]
+
+        if type(value) is not int or value < 0:
+            raise ValueError(
+                f"Invalid retention counter: {field}"
+            )
+
+    attempted = statistics["attempted_cleanups"]
+    completed = statistics["completed_cleanups"]
+    failed = statistics["failed_cleanups"]
+    consecutive = statistics["consecutive_errors"]
+
+    if completed + failed > attempted:
+        raise ValueError("Inconsistent retention counters.")
+
+    if consecutive > failed:
+        raise ValueError("Inconsistent retention error counters.")
+
+    if state == "idle" and attempted != 0:
+        raise ValueError("Idle retention has attempted cleanups.")
+
+    if state == "running":
+        if completed + failed + 1 != attempted:
+            raise ValueError("Invalid running retention counters.")
+
+    if state in {"success", "error"}:
+        if completed + failed != attempted:
+            raise ValueError("Incomplete retention counters.")
+
+    if state == "success":
+        if completed < 1 or consecutive != 0:
+            raise ValueError("Invalid successful retention state.")
+
+    if state == "error":
+        if failed < 1 or consecutive < 1:
+            raise ValueError("Invalid retention failure state.")
+
+    for field in (
+        "last_attempt_at",
+        "last_success_at",
+        "last_failure_at",
+    ):
+        value = statistics[field]
+
+        if value is not None:
+            parse_timestamp(value)
+
+    if attempted and statistics["last_attempt_at"] is None:
+        raise ValueError("Missing retention attempt timestamp.")
+
+    if completed and statistics["last_success_at"] is None:
+        raise ValueError("Missing retention success timestamp.")
+
+    if failed and statistics["last_failure_at"] is None:
+        raise ValueError("Missing retention failure timestamp.")
+
+    error = statistics["last_error"]
+
+    if error is not None:
+        if not isinstance(error, str) or len(error) > 1024:
+            raise ValueError("Invalid retention error message.")
+
+    if state == "error" and not error:
+        raise ValueError("Missing retention error message.")
+
+    if state == "success" and error is not None:
+        raise ValueError("Unexpected retention error message.")
+
+    duration = statistics["last_duration_seconds"]
+
+    if duration is not None:
+        if (
+            type(duration) not in (int, float)
+            or not math.isfinite(duration)
+            or duration < 0
+        ):
+            raise ValueError("Invalid retention duration.")
+
+    for field in (
+        "last_network_cleanup",
+        "last_lifecycle_cleanup",
+    ):
+        result = statistics[field]
+
+        if result is None:
+            continue
+
+        if not isinstance(result, dict):
+            raise ValueError("Invalid retention cleanup result.")
+
+        for key, value in result.items():
+            if not isinstance(key, str) or len(key) > 128:
+                raise ValueError("Invalid cleanup result field.")
+
+            if value is None:
+                continue
+
+            if type(value) is int and value >= 0:
+                continue
+
+            if isinstance(value, str) and len(value) <= 1024:
+                continue
+
+            raise ValueError(
+                f"Invalid cleanup result value: {key}"
+            )
+
+    return deepcopy(statistics)
+
+
 def validate_status(status):
     """Validate persisted network monitoring health."""
 
@@ -112,6 +254,12 @@ def validate_status(status):
         raise ValueError("Network status must be an object.")
 
     expected = default_network_status()
+
+    # Older version 1 status files did not contain retention.
+    # Normalize them without modifying the original object.
+    if set(status) == set(expected) - {"retention"}:
+        status = deepcopy(status)
+        status["retention"] = default_retention_statistics()
 
     if set(status) != set(expected):
         raise ValueError("Invalid network status fields.")
@@ -232,7 +380,13 @@ def validate_status(status):
     if cycle is not None and not isinstance(cycle, dict):
         raise ValueError("Invalid last cycle information.")
 
-    return deepcopy(status)
+    status = deepcopy(status)
+
+    status["retention"] = validate_retention_statistics(
+        status["retention"]
+    )
+
+    return status
 
 
 def read_network_status(db_path=DEFAULT_DB_PATH):
@@ -472,6 +626,13 @@ class NetworkMonitoringStatus:
                     "Network collection failed. Check monitoring logs."
                     if error is not None
                     else None
+                )
+
+            if "retention" in statistics:
+                status["retention"] = (
+                    validate_retention_statistics(
+                        statistics["retention"]
+                    )
                 )
 
             if "last_cycle" in statistics:

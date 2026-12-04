@@ -18,6 +18,13 @@ from app.network_collector import collect_network_connections
 from app.process_resolver import enrich_network_records
 from app.connection_tracker import ConnectionTracker
 
+from app.network_retention import (
+    NetworkRetentionManager,
+    default_retention_statistics,
+)
+
+from app.config_manager import validate_network_monitoring
+
 from app.network_monitoring_status import (
     NetworkMonitoringStatus,
 )
@@ -97,6 +104,7 @@ class NetworkMonitor:
         max_monitoring_gap=DEFAULT_MAX_MONITORING_GAP,
         collector=None,
         enricher=None,
+        retention_settings=None,
     ):
         self.db_path = db_path
 
@@ -140,6 +148,14 @@ class NetworkMonitor:
         self._stop_event = threading.Event()
         self._run_guard = threading.Lock()
         self._monitor_lock = MonitorLock(db_path)
+
+        self._retention_settings = (
+            None
+            if retention_settings is None
+            else validate_network_monitoring(retention_settings)
+        )
+
+        self._retention = None
 
         self._health = NetworkMonitoringStatus(
             self._monitor_lock,
@@ -199,7 +215,66 @@ class NetworkMonitor:
             self.interval_seconds
         )
 
+        statistics["retention"] = (
+            self.get_retention_statistics()
+        )
+
         return statistics
+
+    def get_retention_statistics(self):
+        """Return independent network retention statistics."""
+
+        if self._retention is None:
+            return default_retention_statistics()
+
+        return self._retention.get_statistics()
+
+    def _initialize_retention(self):
+        """Initialize retention for the current monitor session."""
+
+        self._retention = None
+
+        if self._retention_settings is not None:
+            self._retention = NetworkRetentionManager(
+                self._monitor_lock,
+                db_path=self.db_path,
+                settings=self._retention_settings,
+            )
+
+    def _run_retention_if_due(self):
+        """Perform scheduled retention without stopping collection."""
+
+        if self._retention is None:
+            return None
+
+        try:
+            result = self._retention.run_if_due()
+
+            if result is not None:
+                health = self.get_health_status()
+
+                self._publish_health(
+                    health["collector_status"],
+                    health["message"],
+                )
+
+            if result is not None and result["success"]:
+                LOGGER.info(
+                    "Network retention completed: "
+                    "snapshots=%s observations=%s lifecycles=%s",
+                    result["network_cleanup"]["deleted_snapshots"],
+                    result["network_cleanup"]["deleted_observations"],
+                    result["lifecycle_cleanup"]["deleted_lifecycles"],
+                )
+
+            return result
+
+        except Exception:
+            LOGGER.exception(
+                "Unable to perform scheduled network retention."
+            )
+
+            return None
 
     def get_tracker_summary(self):
         """Return the current connection tracking summary."""
@@ -489,6 +564,7 @@ class NetworkMonitor:
         try:
             self._reset_statistics()
             self._tracker = None
+            self._retention = None
             self._stop_event.clear()
 
             with self._monitor_lock:
@@ -514,6 +590,11 @@ class NetworkMonitor:
                     self._start_health()
 
                     self._restore_tracker()
+
+                    self._initialize_retention()
+
+                    if not self._stop_event.is_set():
+                        self._run_retention_if_due()
 
                     LOGGER.info(
                         "Network monitoring started. "
@@ -593,6 +674,9 @@ class NetworkMonitor:
                                     "active",
                                     message,
                                 )
+
+                        if not self._stop_event.is_set():
+                            self._run_retention_if_due()
 
                         if (
                             max_cycles is not None
@@ -778,6 +862,7 @@ def main():
             interval_seconds=interval,
             missing_tolerance=missing_tolerance,
             max_monitoring_gap=max_monitoring_gap,
+            retention_settings=settings,
         )
 
         statistics = monitor.run(
