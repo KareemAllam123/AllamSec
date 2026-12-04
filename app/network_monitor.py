@@ -1,0 +1,622 @@
+"""Continuous passive network monitoring engine for AllamSec."""
+
+import argparse
+import logging
+import math
+import threading
+import time
+
+from datetime import datetime, timezone
+
+from app.paths import DEFAULT_DB_PATH
+from app.network_collector import collect_network_connections
+from app.process_resolver import enrich_network_records
+from app.connection_tracker import ConnectionTracker
+
+from app.monitor_lock import (
+    MonitorLock,
+    MonitorAlreadyRunningError,
+)
+
+from database.connection_db_manager import (
+    restore_connection_tracker,
+)
+
+from database.network_transaction_manager import (
+    save_network_cycle,
+)
+
+
+LOGGER = logging.getLogger(__name__)
+
+DEFAULT_INTERVAL_SECONDS = 30
+DEFAULT_MISSING_TOLERANCE = 2
+DEFAULT_MAX_MONITORING_GAP = 180
+
+
+def validate_interval(value):
+    """Validate the monitoring interval."""
+
+    if type(value) not in (int, float):
+        raise ValueError(
+            "Monitoring interval must be numeric."
+        )
+
+    if not math.isfinite(value):
+        raise ValueError(
+            "Monitoring interval must be finite."
+        )
+
+    if not 1 <= value <= 86400:
+        raise ValueError(
+            "Monitoring interval must be between "
+            "1 and 86400 seconds."
+        )
+
+    return float(value)
+
+
+def validate_max_cycles(value):
+    """Validate an optional monitoring cycle limit."""
+
+    if value is None:
+        return None
+
+    if type(value) is not int or value < 1:
+        raise ValueError(
+            "Maximum cycles must be a positive integer."
+        )
+
+    return value
+
+
+def utc_now():
+    """Return the current UTC timestamp."""
+
+    return datetime.now(timezone.utc)
+
+
+class NetworkMonitor:
+    """Collect and persist network observations continuously."""
+
+    def __init__(
+        self,
+        db_path=DEFAULT_DB_PATH,
+        interval_seconds=DEFAULT_INTERVAL_SECONDS,
+        missing_tolerance=DEFAULT_MISSING_TOLERANCE,
+        max_monitoring_gap=DEFAULT_MAX_MONITORING_GAP,
+        collector=None,
+        enricher=None,
+    ):
+        self.db_path = db_path
+
+        self.interval_seconds = validate_interval(
+            interval_seconds
+        )
+
+        # Validate tracker settings before starting.
+        ConnectionTracker(
+            missing_tolerance=missing_tolerance,
+            max_monitoring_gap=max_monitoring_gap,
+        )
+
+        if max_monitoring_gap <= self.interval_seconds:
+            raise ValueError(
+                "Maximum monitoring gap must exceed "
+                "the monitoring interval."
+            )
+
+        self.missing_tolerance = missing_tolerance
+        self.max_monitoring_gap = max_monitoring_gap
+
+        self.collector = (
+            collect_network_connections
+            if collector is None
+            else collector
+        )
+
+        self.enricher = (
+            enrich_network_records
+            if enricher is None
+            else enricher
+        )
+
+        if not callable(self.collector):
+            raise TypeError("Collector must be callable.")
+
+        if not callable(self.enricher):
+            raise TypeError("Enricher must be callable.")
+
+        self._stop_event = threading.Event()
+        self._run_guard = threading.Lock()
+        self._monitor_lock = MonitorLock(db_path)
+        self._tracker = None
+
+        self._running = False
+        self._reset_statistics()
+
+    def _reset_statistics(self):
+        """Initialize session statistics."""
+
+        self._statistics = {
+            "started_at": None,
+            "stopped_at": None,
+            "attempted_cycles": 0,
+            "completed_cycles": 0,
+            "failed_cycles": 0,
+            "consecutive_errors": 0,
+            "total_observations": 0,
+            "total_invalid_records": 0,
+            "total_new_connections": 0,
+            "total_closed_connections": 0,
+            "last_successful_collection": None,
+            "last_failed_collection": None,
+            "last_error": None,
+            "last_cycle_duration_seconds": None,
+            "last_cycle": None,
+        }
+
+    @property
+    def running(self):
+        """Return whether the monitoring session is active."""
+
+        return self._running
+
+    def request_stop(self):
+        """Request cooperative monitoring shutdown."""
+
+        self._stop_event.set()
+
+    def get_statistics(self):
+        """Return an independent copy of session statistics."""
+
+        from copy import deepcopy
+
+        statistics = deepcopy(self._statistics)
+
+        statistics["running"] = self._running
+        statistics["stop_requested"] = (
+            self._stop_event.is_set()
+        )
+
+        statistics["interval_seconds"] = (
+            self.interval_seconds
+        )
+
+        return statistics
+
+    def get_tracker_summary(self):
+        """Return the current connection tracking summary."""
+
+        if self._tracker is None:
+            return None
+
+        return self._tracker.get_summary()
+
+    def _restore_tracker(self):
+        """Restore persisted connection lifecycle state."""
+
+        self._tracker = restore_connection_tracker(
+            db_path=self.db_path,
+            missing_tolerance=self.missing_tolerance,
+            max_monitoring_gap=self.max_monitoring_gap,
+        )
+
+    def _collect_cycle(self):
+        """Collect, enrich and atomically persist one cycle."""
+
+        if not self._monitor_lock.acquired:
+            raise RuntimeError(
+                "Monitoring ownership is required."
+            )
+
+        if self._tracker is None:
+            raise RuntimeError(
+                "Connection tracker has not been initialized."
+            )
+
+        started = time.monotonic()
+        collected_at = utc_now()
+
+        collection = self.collector()
+
+        if isinstance(collection, tuple):
+            if len(collection) != 2:
+                raise ValueError(
+                    "Collector tuple must contain exactly "
+                    "two values."
+                )
+
+            records, invalid_records = collection
+            complete = True
+
+        elif isinstance(collection, dict):
+            records = collection.get("records")
+            invalid_records = collection.get("invalid_records")
+            complete = collection.get("complete", True)
+
+        else:
+            raise ValueError(
+                "Collector must return a two-value tuple "
+                "or a dictionary."
+            )
+
+        if not isinstance(records, (list, tuple)):
+            raise ValueError(
+                "Collector records must be a list or tuple."
+            )
+
+        if (
+            type(invalid_records) is not int
+            or invalid_records < 0
+        ):
+            raise ValueError(
+                "Invalid record count must be a "
+                "nonnegative integer."
+            )
+
+        if type(complete) is not bool:
+            raise ValueError(
+                "Collection completeness must be boolean."
+            )
+
+        enriched_records = self.enricher(records)
+
+        if not isinstance(enriched_records, (list, tuple)):
+            raise ValueError(
+                "Enricher must return a list or tuple."
+            )
+
+        if len(enriched_records) != len(records):
+            raise ValueError(
+                "Process enrichment changed the number "
+                "of collected records."
+            )
+
+        complete = complete and invalid_records == 0
+
+        result = save_network_cycle(
+            self._tracker,
+            enriched_records,
+            collected_at=collected_at,
+            invalid_records=invalid_records,
+            complete=complete,
+            db_path=self.db_path,
+        )
+
+        tracking = result["tracking"]
+        storage = result["network_storage"]
+
+        duration = round(
+            time.monotonic() - started,
+            6,
+        )
+
+        return {
+            "collected_at": tracking["collected_at"],
+            "complete": complete,
+            "collected_records": len(records),
+            "invalid_records": invalid_records,
+            "saved_observations": (
+                storage["saved_observations"]
+            ),
+            "duplicate_observations": (
+                storage["duplicate_observations"]
+            ),
+            "snapshot_id": storage["snapshot_id"],
+            "new_connections": (
+                tracking["new_connections"]
+            ),
+            "updated_connections": (
+                tracking["updated_connections"]
+            ),
+            "missing_connections": (
+                tracking["missing_connections"]
+            ),
+            "closed_connections": (
+                tracking["closed_connections"]
+            ),
+            "recovered_connections": (
+                tracking["recovered_connections"]
+            ),
+            "active_connections": (
+                tracking["active_connections"]
+            ),
+            "pending_missing_connections": (
+                tracking["pending_missing_connections"]
+            ),
+            "monitoring_gap_detected": (
+                tracking["monitoring_gap_detected"]
+            ),
+            "monitoring_gap_seconds": (
+                tracking["monitoring_gap_seconds"]
+            ),
+            "interrupted_connections": (
+                tracking["interrupted_connections"]
+            ),
+            "duration_seconds": duration,
+        }
+
+    def _record_success(self, result):
+        """Update session statistics after a successful cycle."""
+
+        statistics = self._statistics
+
+        statistics["completed_cycles"] += 1
+        statistics["consecutive_errors"] = 0
+
+        statistics["total_observations"] += (
+            result["saved_observations"]
+        )
+
+        statistics["total_invalid_records"] += (
+            result["invalid_records"]
+        )
+
+        statistics["total_new_connections"] += (
+            result["new_connections"]
+        )
+
+        statistics["total_closed_connections"] += (
+            result["closed_connections"]
+        )
+
+        statistics["last_successful_collection"] = (
+            result["collected_at"]
+        )
+
+        statistics["last_cycle_duration_seconds"] = (
+            result["duration_seconds"]
+        )
+
+        statistics["last_error"] = None
+        statistics["last_cycle"] = result
+
+        LOGGER.info(
+            "Network cycle %s: collected=%s saved=%s "
+            "new=%s updated=%s missing=%s closed=%s "
+            "active=%s complete=%s duration=%.3fs",
+            statistics["completed_cycles"],
+            result["collected_records"],
+            result["saved_observations"],
+            result["new_connections"],
+            result["updated_connections"],
+            result["missing_connections"],
+            result["closed_connections"],
+            result["active_connections"],
+            result["complete"],
+            result["duration_seconds"],
+        )
+
+        if result["monitoring_gap_detected"]:
+            LOGGER.warning(
+                "Monitoring gap detected: %.3f seconds; "
+                "interrupted connections=%s",
+                result["monitoring_gap_seconds"],
+                result["interrupted_connections"],
+            )
+
+    def _record_failure(self, error):
+        """Update session statistics after a failed cycle."""
+
+        statistics = self._statistics
+
+        statistics["failed_cycles"] += 1
+        statistics["consecutive_errors"] += 1
+
+        statistics["last_failed_collection"] = (
+            utc_now().isoformat()
+        )
+
+        statistics["last_error"] = (
+            f"{type(error).__name__}: {error}"
+        )
+
+        LOGGER.error(
+            "Network collection failed: %s",
+            statistics["last_error"],
+        )
+
+    def run(
+        self,
+        max_cycles=None,
+        stop_on_error=False,
+    ):
+        """Run monitoring until stopped or the cycle limit is met."""
+
+        max_cycles = validate_max_cycles(max_cycles)
+
+        if type(stop_on_error) is not bool:
+            raise ValueError(
+                "stop_on_error must be boolean."
+            )
+
+        if not self._run_guard.acquire(blocking=False):
+            raise RuntimeError(
+                "This network monitor is already running."
+            )
+
+        try:
+            self._reset_statistics()
+            self._tracker = None
+            self._stop_event.clear()
+
+            with self._monitor_lock:
+                self._restore_tracker()
+
+                self._running = True
+
+                self._statistics["started_at"] = (
+                    utc_now().isoformat()
+                )
+
+                LOGGER.info(
+                    "Network monitoring started. "
+                    "Interval=%s seconds",
+                    self.interval_seconds,
+                )
+
+                try:
+                    while not self._stop_event.is_set():
+                        cycle_started = time.monotonic()
+
+                        self._statistics[
+                            "attempted_cycles"
+                        ] += 1
+
+                        try:
+                            result = self._collect_cycle()
+
+                        except Exception as exc:
+                            self._record_failure(exc)
+
+                            if stop_on_error:
+                                raise
+
+                            # Reload persisted state before retrying.
+                            # This also handles stale tracker state.
+                            self._restore_tracker()
+
+                        else:
+                            self._record_success(result)
+
+                        if (
+                            max_cycles is not None
+                            and self._statistics[
+                                "attempted_cycles"
+                            ] >= max_cycles
+                        ):
+                            break
+
+                        elapsed = (
+                            time.monotonic() - cycle_started
+                        )
+
+                        remaining = max(
+                            0.0,
+                            self.interval_seconds - elapsed,
+                        )
+
+                        self._stop_event.wait(remaining)
+
+                except KeyboardInterrupt:
+                    LOGGER.info(
+                        "Network monitoring interrupted."
+                    )
+
+                    self.request_stop()
+
+                finally:
+                    self._running = False
+
+                    self._statistics["stopped_at"] = (
+                        utc_now().isoformat()
+                    )
+
+                    LOGGER.info(
+                        "Network monitoring stopped. "
+                        "Completed=%s failed=%s",
+                        self._statistics["completed_cycles"],
+                        self._statistics["failed_cycles"],
+                    )
+
+        finally:
+            self._running = False
+            self._run_guard.release()
+
+        return self.get_statistics()
+
+    def run_once(self):
+        """Run one monitoring cycle with exclusive ownership."""
+
+        return self.run(
+            max_cycles=1,
+            stop_on_error=True,
+        )
+
+
+def main():
+    """Command-line entry point for network monitoring."""
+
+    parser = argparse.ArgumentParser(
+        description="AllamSec passive network monitor"
+    )
+
+    parser.add_argument(
+        "--db",
+        default=str(DEFAULT_DB_PATH),
+        help="Database file path",
+    )
+
+    parser.add_argument(
+        "--interval",
+        type=float,
+        default=DEFAULT_INTERVAL_SECONDS,
+        help="Monitoring interval in seconds",
+    )
+
+    parser.add_argument(
+        "--cycles",
+        type=int,
+        default=None,
+        help="Maximum number of attempted cycles",
+    )
+
+    parser.add_argument(
+        "--missing-tolerance",
+        type=int,
+        default=DEFAULT_MISSING_TOLERANCE,
+    )
+
+    parser.add_argument(
+        "--max-monitoring-gap",
+        type=int,
+        default=DEFAULT_MAX_MONITORING_GAP,
+    )
+
+    parser.add_argument(
+        "--stop-on-error",
+        action="store_true",
+    )
+
+    args = parser.parse_args()
+
+    logging.basicConfig(
+        level=logging.INFO,
+        format=(
+            "%(asctime)s | %(levelname)s | %(message)s"
+        ),
+    )
+
+    try:
+        monitor = NetworkMonitor(
+            db_path=args.db,
+            interval_seconds=args.interval,
+            missing_tolerance=args.missing_tolerance,
+            max_monitoring_gap=args.max_monitoring_gap,
+        )
+
+        statistics = monitor.run(
+            max_cycles=args.cycles,
+            stop_on_error=args.stop_on_error,
+        )
+
+    except MonitorAlreadyRunningError as exc:
+        LOGGER.error("%s", exc)
+        return 2
+
+    except Exception as exc:
+        LOGGER.error(
+            "Network monitor failed: %s",
+            exc,
+        )
+        return 1
+
+    if statistics["failed_cycles"] > 0:
+        return 1
+
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
