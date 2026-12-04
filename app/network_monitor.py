@@ -18,6 +18,11 @@ from app.network_collector import collect_network_connections
 from app.process_resolver import enrich_network_records
 from app.connection_tracker import ConnectionTracker
 
+from app.network_monitoring_status import (
+    NetworkMonitoringStatus,
+)
+
+
 from app.monitor_lock import (
     MonitorLock,
     MonitorAlreadyRunningError,
@@ -135,6 +140,12 @@ class NetworkMonitor:
         self._stop_event = threading.Event()
         self._run_guard = threading.Lock()
         self._monitor_lock = MonitorLock(db_path)
+
+        self._health = NetworkMonitoringStatus(
+            self._monitor_lock,
+            db_path=self.db_path,
+        )
+
         self._tracker = None
 
         self._running = False
@@ -422,6 +433,40 @@ class NetworkMonitor:
             statistics["last_error"],
         )
 
+    def _start_health(self):
+        """Initialize health without interrupting collection."""
+
+        try:
+            self._health.start(self.interval_seconds)
+
+        except Exception:
+            LOGGER.exception(
+                "Unable to initialize network monitoring health."
+            )
+
+    def _publish_health(self, status, message):
+        """Publish monitoring health on a best-effort basis."""
+
+        if self._health.session_id is None:
+            return
+
+        try:
+            self._health.update(
+                status,
+                message,
+                self.get_statistics(),
+            )
+
+        except Exception:
+            LOGGER.exception(
+                "Unable to publish network monitoring health."
+            )
+
+    def get_health_status(self):
+        """Return the current in-memory monitoring health."""
+
+        return self._health.get_status()
+
     def run(
         self,
         max_cycles=None,
@@ -447,7 +492,11 @@ class NetworkMonitor:
             self._stop_event.clear()
 
             with self._monitor_lock:
-                self._restore_tracker()
+
+                self._health = NetworkMonitoringStatus(
+                    self._monitor_lock,
+                    db_path=self.db_path,
+                )
 
                 self._running = True
 
@@ -455,35 +504,95 @@ class NetworkMonitor:
                     utc_now().isoformat()
                 )
 
-                LOGGER.info(
-                    "Network monitoring started. "
-                    "Interval=%s seconds",
-                    self.interval_seconds,
+                terminal_status = "failed"
+
+                terminal_message = (
+                    "Network monitoring terminated unexpectedly."
                 )
 
                 try:
+                    self._start_health()
+
+                    self._restore_tracker()
+
+                    LOGGER.info(
+                        "Network monitoring started. "
+                        "Interval=%s seconds",
+                        self.interval_seconds,
+                    )
+
                     while not self._stop_event.is_set():
+
                         cycle_started = time.monotonic()
 
                         self._statistics[
                             "attempted_cycles"
                         ] += 1
 
+                        self._publish_health(
+                            "collecting",
+                            "Collecting network observations.",
+                        )
+
                         try:
                             result = self._collect_cycle()
 
                         except Exception as exc:
+
                             self._record_failure(exc)
+
+                            self._publish_health(
+                                "error",
+                                "Network collection failed. "
+                                "Check monitoring logs.",
+                            )
 
                             if stop_on_error:
                                 raise
 
-                            # Reload persisted state before retrying.
-                            # This also handles stale tracker state.
+                            # Restore persisted tracker state
+                            # before attempting another cycle.
                             self._restore_tracker()
 
                         else:
+
+                            recovered = (
+                                self._statistics[
+                                    "consecutive_errors"
+                                ] > 0
+                            )
+
                             self._record_success(result)
+
+                            if not result["complete"]:
+
+                                message = (
+                                    "Network collection recovered "
+                                    "with incomplete data."
+                                    if recovered
+                                    else
+                                    "Network collection completed "
+                                    "with incomplete data."
+                                )
+
+                                self._publish_health(
+                                    "degraded",
+                                    message,
+                                )
+
+                            else:
+
+                                message = (
+                                    "Network monitoring recovered."
+                                    if recovered
+                                    else
+                                    "Network monitoring is operational."
+                                )
+
+                                self._publish_health(
+                                    "active",
+                                    message,
+                                )
 
                         if (
                             max_cycles is not None
@@ -504,18 +613,51 @@ class NetworkMonitor:
 
                         self._stop_event.wait(remaining)
 
+                    terminal_status = "stopped"
+
+                    terminal_message = (
+                        "Network monitoring stopped normally."
+                    )
+
                 except KeyboardInterrupt:
+
                     LOGGER.info(
                         "Network monitoring interrupted."
                     )
 
                     self.request_stop()
 
+                    terminal_status = "stopped"
+
+                    terminal_message = (
+                        "Network monitoring stopped by request."
+                    )
+
+                except Exception as exc:
+
+                    if self._statistics["last_error"] is None:
+                        self._statistics["last_error"] = (
+                            f"{type(exc).__name__}: {exc}"
+                        )
+
+                    terminal_message = (
+                        "Network monitoring terminated due to "
+                        "an error. Check monitoring logs."
+                    )
+
+                    raise
+
                 finally:
+
                     self._running = False
 
                     self._statistics["stopped_at"] = (
                         utc_now().isoformat()
+                    )
+
+                    self._publish_health(
+                        terminal_status,
+                        terminal_message,
                     )
 
                     LOGGER.info(
