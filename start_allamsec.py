@@ -99,6 +99,7 @@ def start_process(module, session_id):
     environment = os.environ.copy()
 
     environment["ALLAMSEC_SESSION_ID"] = session_id
+    environment["ALLAMSEC_PARENT_LOG_COMPONENT"] = log_name.removesuffix(".log")
 
     options = {}
 

@@ -76,6 +76,7 @@ def prepare_runtime(root, enabled):
     environment["LOCALAPPDATA"] = str(root)
 
     environment.pop("ALLAMSEC_SESSION_ID", None)
+    environment.pop("ALLAMSEC_PARENT_LOG_COMPONENT", None)
 
     return {
         "root": root,

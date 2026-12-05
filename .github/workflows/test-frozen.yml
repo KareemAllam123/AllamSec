@@ -7,6 +7,16 @@ on:
       - "development/v1.3.0"
     paths:
       - ".github/workflows/test-frozen.yml"
+      - "app/**"
+      - "database/**"
+      - "dashboard/**"
+      - "packaging/**"
+      - "tests/**"
+      - "start_allamsec.py"
+      - "AllamSec.spec"
+      - "requirements.txt"
+      - "config.json"
+      - "LICENSE"
 
 permissions:
   contents: read
