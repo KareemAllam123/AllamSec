@@ -1,6 +1,7 @@
 """AllamSec desktop application launcher."""
 
 import ctypes
+import logging
 import os
 import socket
 import subprocess
@@ -39,6 +40,8 @@ APP_VERSION = "1.2.0"
 PROJECT_ROOT = INSTALL_ROOT
 LOG_DIR = DATA_ROOT / "logs"
 
+LOGGER = logging.getLogger(__name__)
+
 
 def show_error(message):
     """Display a native Windows error dialog."""
@@ -60,6 +63,7 @@ def start_process(module, session_id):
     modes = {
         "dashboard.server": "--dashboard",
         "app.monitor_launcher": "--monitor",
+        "app.network_monitor_launcher": "--network-monitor",
     }
 
     if module not in modes:
@@ -84,11 +88,13 @@ def start_process(module, session_id):
         exist_ok=True,
     )
 
-    log_name = (
-        "dashboard.log"
-        if module == "dashboard.server"
-        else "monitor.log"
-    )
+    log_names = {
+        "dashboard.server": "dashboard.log",
+        "app.monitor_launcher": "monitor.log",
+        "app.network_monitor_launcher": "network-monitor.log",
+    }
+
+    log_name = log_names[module]
 
     environment = os.environ.copy()
 
@@ -113,6 +119,66 @@ def start_process(module, session_id):
             stdout=log_file,
             stderr=subprocess.STDOUT,
             **options,
+        )
+
+
+def start_optional_monitor(module, session_id):
+    """Start a collector without making its failure fatal."""
+
+    try:
+        process = start_process(
+            module,
+            session_id,
+        )
+
+    except (OSError, RuntimeError):
+        LOGGER.exception(
+            "Unable to start monitoring component: %s",
+            module,
+        )
+
+        return None
+
+    return process
+
+
+def check_optional_monitor(process, module):
+    """Detect a collector that exited during startup."""
+
+    if process is None:
+        return None
+
+    exit_code = process.poll()
+
+    if exit_code is not None:
+
+        LOGGER.error(
+            "Monitoring component %s exited with code %s.",
+            module,
+            exit_code,
+        )
+
+        return None
+
+    return process
+
+
+def report_auth_startup_failure(session_id):
+    """Report authentication startup failure safely."""
+
+    try:
+        update_status(
+            session_id,
+            collector_status="error",
+            message=(
+                "The Windows collector could not start. "
+                "Check monitoring logs."
+            ),
+        )
+
+    except (OSError, RuntimeError, ValueError):
+        LOGGER.exception(
+            "Unable to publish authentication startup failure."
         )
 
 
@@ -217,6 +283,7 @@ def main():
 
     dashboard_process = None
     monitor_process = None
+    network_process = None
     session_id = None
 
     try:
@@ -274,29 +341,44 @@ def main():
 
         if permission["allowed"]:
 
-            try:
-                monitor_process = start_process(
-                    "app.monitor_launcher",
-                    session_id,
-                )
+            monitor_process = start_optional_monitor(
+                "app.monitor_launcher",
+                session_id,
+            )
 
-            except OSError:
-                update_status(
-                    session_id,
-                    collector_status="error",
-                    message=(
-                        "The Windows collector "
-                        "could not start."
-                    ),
-                )
+        if config["network_monitoring"]["enabled"]:
+
+            network_process = start_optional_monitor(
+                "app.network_monitor_launcher",
+                session_id,
+            )
+
+        monitor_process = check_optional_monitor(
+            monitor_process,
+            "app.monitor_launcher",
+        )
+
+        network_process = check_optional_monitor(
+            network_process,
+            "app.network_monitor_launcher",
+        )
+
+        if permission["allowed"] and monitor_process is None:
+            report_auth_startup_failure(session_id)
 
         window_title = (
             f"AllamSec {APP_VERSION} - "
             "Security Operations Center"
         )
 
-        if monitor_process is None:
+        if (
+            monitor_process is None
+            and network_process is None
+        ):
             window_title += " | Monitoring inactive"
+
+        elif monitor_process is None:
+            window_title += " | Authentication inactive"
 
         webview.create_window(
             title=window_title,
@@ -329,27 +411,34 @@ def main():
 
         try:
             stop_process(
-                monitor_process,
-                "Windows monitor",
+                network_process,
+                "Network monitor",
             )
 
         finally:
             try:
                 stop_process(
-                    dashboard_process,
-                    "Security dashboard",
+                    monitor_process,
+                    "Windows monitor",
                 )
 
             finally:
-                if session_id:
-                    update_status(
-                        session_id,
-                        collector_status="inactive",
-                        message=(
-                            "AllamSec desktop "
-                            "session closed."
-                        ),
+                try:
+                    stop_process(
+                        dashboard_process,
+                        "Security dashboard",
                     )
+
+                finally:
+                    if session_id:
+                        update_status(
+                            session_id,
+                            collector_status="inactive",
+                            message=(
+                                "AllamSec desktop "
+                                "session closed."
+                            ),
+                        )
 
     return 0
 
@@ -372,6 +461,20 @@ def run_component():
             ] + sys.argv[2:]
 
             return dashboard_main()
+
+        if sys.argv[1] == "--network-monitor":
+
+            configure_runtime_streams("network-monitor")
+
+            from app.network_monitor_launcher import (
+                main as network_monitor_main,
+            )
+
+            sys.argv = [
+                sys.argv[0]
+            ] + sys.argv[2:]
+
+            return network_monitor_main()
 
         if sys.argv[1] == "--monitor":
 

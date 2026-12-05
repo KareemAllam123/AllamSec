@@ -542,6 +542,27 @@ def create_app(db_path=None):
             "status": "online",
         })
 
+    @app.get("/api/network-monitoring-status")
+    def api_network_monitoring_status():
+        """Return persisted network monitoring and retention health."""
+
+        from app.network_monitoring_status import (
+            get_network_monitoring_health,
+        )
+
+        status = get_network_monitoring_health(
+            db_path=db_path,
+        )
+
+        status["dashboard_status"] = "online"
+
+        response = jsonify(status)
+
+        response.headers["Cache-Control"] = "no-store"
+
+        return response
+
+
     @app.get("/api/monitoring-status")
     def api_monitoring_status():
         """Return live desktop monitoring health."""

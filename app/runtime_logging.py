@@ -15,6 +15,7 @@ def configure_runtime_streams(component="desktop"):
         "desktop",
         "dashboard",
         "monitor",
+        "network-monitor",
     }:
         raise ValueError("Invalid logging component.")
 

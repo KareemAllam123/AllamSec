@@ -168,3 +168,8 @@ htmlcov/
 
 # Generated third-party license notices
 /THIRD_PARTY_NOTICES.txt
+
+# Network monitoring runtime state
+*.network-status.json
+*.network-monitor.lock
+.network-status-*.tmp

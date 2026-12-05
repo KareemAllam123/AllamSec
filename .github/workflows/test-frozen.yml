@@ -1,0 +1,259 @@
+name: Frozen Application Tests
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - "development/v1.3.0"
+    paths:
+      - ".github/workflows/test-frozen.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: frozen-tests-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  frozen-tests:
+    name: Windows Frozen Application Verification
+    runs-on: windows-latest
+    timeout-minutes: 30
+
+    defaults:
+      run:
+        shell: pwsh
+
+    env:
+      PYTHONUTF8: "1"
+      PYTHONUNBUFFERED: "1"
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          if ($LASTEXITCODE -ne 0) {
+              throw "Pip upgrade failed."
+          }
+
+          python -m pip install -r requirements.txt
+          if ($LASTEXITCODE -ne 0) {
+              throw "Dependency installation failed."
+          }
+
+          python -m pip install pytest pyinstaller
+          if ($LASTEXITCODE -ne 0) {
+              throw "Build dependency installation failed."
+          }
+
+      - name: Display build environment
+        run: |
+          python --version
+          python -m PyInstaller --version
+          python -m pip check
+          if ($LASTEXITCODE -ne 0) {
+              throw "Dependency validation failed."
+          }
+
+      - name: Run automated regression tests
+        run: |
+          python -m pytest -q
+          if ($LASTEXITCODE -ne 0) {
+              throw "Automated regression tests failed."
+          }
+
+      - name: Verify standalone test scripts
+        run: |
+          python -m py_compile packaging/windows/test_frozen_network.py packaging/windows/test_frozen_dashboard.py
+          if ($LASTEXITCODE -ne 0) {
+              throw "Standalone script compilation failed."
+          }
+
+          python packaging/windows/test_frozen_network.py --help
+          if ($LASTEXITCODE -ne 0) {
+              throw "Network verification script failed."
+          }
+
+          python packaging/windows/test_frozen_dashboard.py --help
+          if ($LASTEXITCODE -ne 0) {
+              throw "Dashboard verification script failed."
+          }
+
+      - name: Prepare build directories
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP "AllamSec-FrozenTests"
+          $dist = Join-Path $root "dist"
+          $work = Join-Path $root "build"
+          $diagnostics = Join-Path $root "diagnostics"
+
+          New-Item -ItemType Directory -Force -Path $root, $dist, $work, $diagnostics | Out-Null
+
+          "ALLAMSEC_BUILD_ROOT=$root" >> $env:GITHUB_ENV
+          "ALLAMSEC_DIST_PATH=$dist" >> $env:GITHUB_ENV
+          "ALLAMSEC_WORK_PATH=$work" >> $env:GITHUB_ENV
+          "ALLAMSEC_DIAGNOSTICS=$diagnostics" >> $env:GITHUB_ENV
+
+      - name: Verify application icon
+        run: |
+          if (-not (Test-Path "packaging/windows/AllamSec.ico" -PathType Leaf)) {
+              throw "Required application icon is missing."
+          }
+
+      - name: Generate third-party notices
+        run: |
+          python packaging/windows/generate_notices.py
+          if ($LASTEXITCODE -ne 0) {
+              throw "Third-party notice generation failed."
+          }
+
+      - name: Build frozen AllamSec application
+        run: |
+          python -m PyInstaller --noconfirm --clean `
+              --distpath "$env:ALLAMSEC_DIST_PATH" `
+              --workpath "$env:ALLAMSEC_WORK_PATH" `
+              AllamSec.spec
+
+          if ($LASTEXITCODE -ne 0) {
+              throw "Frozen application build failed."
+          }
+
+      - name: Verify packaged resources
+        run: |
+          $bundle = Join-Path $env:ALLAMSEC_DIST_PATH "AllamSec"
+
+          $required = @(
+              "AllamSec.exe",
+              "_internal/psutil/_psutil_windows.pyd",
+              "_internal/config.json",
+              "_internal/licenses/LICENSE",
+              "_internal/licenses/THIRD_PARTY_NOTICES.txt",
+              "_internal/dashboard/templates",
+              "_internal/dashboard/static",
+              "_internal/assets/AllamSec.ico"
+          )
+
+          foreach ($resource in $required) {
+              $path = Join-Path $bundle $resource
+
+              if (-not (Test-Path -LiteralPath $path)) {
+                  throw "Missing packaged resource: $resource"
+              }
+
+              Write-Host "PASS: $resource"
+          }
+
+          $exe = Join-Path $bundle "AllamSec.exe"
+
+          "ALLAMSEC_TEST_EXE=$exe" >> $env:GITHUB_ENV
+
+          $files = Get-ChildItem -LiteralPath $bundle -Recurse -File
+          $size = ($files | Measure-Object Length -Sum).Sum
+
+          Write-Host "Packaged files: $($files.Count)"
+          Write-Host "Package size: $([math]::Round($size / 1MB, 2)) MB"
+
+          Get-FileHash -LiteralPath $exe -Algorithm SHA256
+
+      - name: Verify embedded Python modules
+        run: |
+          @'
+          import os
+
+          from PyInstaller.archive.readers import CArchiveReader
+
+          archive = CArchiveReader(
+              os.environ["ALLAMSEC_TEST_EXE"]
+          )
+
+          modules = set(archive.toc)
+
+          for name in archive.toc:
+              if name.lower().endswith(".pyz"):
+                  embedded = archive.open_embedded_archive(name)
+                  modules.update(embedded.toc)
+
+          required = {
+              "app.network_monitor_launcher",
+              "app.network_monitor",
+              "app.network_monitoring_status",
+              "app.network_retention",
+              "app.monitor_lock",
+              "database.network_db_manager",
+              "database.connection_db_manager",
+              "dashboard.web_app",
+              "psutil",
+              "psutil._pswindows",
+          }
+
+          missing = required - modules
+
+          for name in sorted(required):
+              if name in modules:
+                  print(f"PASS: {name}")
+
+          if missing:
+              raise RuntimeError(
+                  f"Missing embedded modules: {sorted(missing)}"
+              )
+
+          print("All required embedded modules verified.")
+          '@ | python -
+
+          if ($LASTEXITCODE -ne 0) {
+              throw "Embedded module verification failed."
+          }
+
+      - name: Run frozen network monitoring tests
+        id: network-tests
+        run: |
+          python packaging/windows/test_frozen_network.py `
+              --exe "$env:ALLAMSEC_TEST_EXE" 2>&1 |
+              Tee-Object -FilePath "$env:ALLAMSEC_DIAGNOSTICS/network-tests.txt"
+
+          if ($LASTEXITCODE -ne 0) {
+              throw "Frozen network monitoring tests failed."
+          }
+
+      - name: Run frozen dashboard integration tests
+        id: dashboard-tests
+        if: ${{ !cancelled() && steps.network-tests.outcome != 'skipped' }}
+        run: |
+          python packaging/windows/test_frozen_dashboard.py `
+              --exe "$env:ALLAMSEC_TEST_EXE" `
+              --expected-version "1.2.0" 2>&1 |
+              Tee-Object -FilePath "$env:ALLAMSEC_DIAGNOSTICS/dashboard-tests.txt"
+
+          if ($LASTEXITCODE -ne 0) {
+              throw "Frozen dashboard integration tests failed."
+          }
+
+      - name: Collect build diagnostics
+        if: ${{ always() }}
+        run: |
+          if ($env:ALLAMSEC_DIAGNOSTICS -and $env:ALLAMSEC_WORK_PATH) {
+              Get-ChildItem -Path $env:ALLAMSEC_WORK_PATH `
+                  -Filter "warn-*.txt" -Recurse -File `
+                  -ErrorAction SilentlyContinue |
+                  ForEach-Object {
+                      Copy-Item -LiteralPath $_.FullName `
+                          -Destination $env:ALLAMSEC_DIAGNOSTICS -Force
+                  }
+          }
+
+      - name: Upload verification diagnostics
+        if: ${{ always() && env.ALLAMSEC_DIAGNOSTICS != '' }}
+        uses: actions/upload-artifact@v5
+        with:
+          name: AllamSec-Frozen-Test-Diagnostics
+          path: ${{ env.ALLAMSEC_DIAGNOSTICS }}
+          if-no-files-found: warn
+          retention-days: 7
