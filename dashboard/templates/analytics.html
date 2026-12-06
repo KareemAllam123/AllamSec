@@ -11,12 +11,21 @@
         <p>Explore attack patterns, severity, and event activity.</p>
     </div>
 
-    <button class="btn" id="refreshAnalytics">
-        ↻ Refresh Analytics
+    <button
+        class="btn"
+        id="refreshAnalytics"
+        type="button"
+    >
+        &#8635; Refresh Analytics
     </button>
 </div>
 
-<div class="analytics-grid">
+<div
+    class="analytics-grid"
+    id="analyticsGrid"
+    aria-busy="true"
+>
+
     <section class="panel">
         <div class="panel-header">
             <div>
@@ -24,8 +33,38 @@
                 <p>Security alerts by severity level</p>
             </div>
         </div>
+
         <div class="chart-container">
-            <canvas id="severityChart"></canvas>
+            <canvas
+                id="severityChart"
+                role="img"
+                aria-label="Security alerts by severity"
+                hidden
+            ></canvas>
+
+            <div
+                class="analytics-empty-state"
+                id="severityChartEmpty"
+            >
+                <div class="analytics-state-icon" aria-hidden="true">
+                    <svg xmlns="http://www.w3.org/2000/svg"
+     width="32" height="32"
+     viewBox="0 0 24 24"
+     fill="none"
+     stroke="currentColor"
+     stroke-width="1.7"
+     stroke-linecap="round"
+     stroke-linejoin="round"
+     aria-hidden="true"
+     focusable="false">
+    <path d="M21.21 15.89A10 10 0 1 1 8.11 2.79"/>
+    <path d="M22 12A10 10 0 0 0 12 2v10z"/>
+</svg>
+                </div>
+
+                <h3>Loading severity statistics...</h3>
+                <p>Retrieving security alert information.</p>
+            </div>
         </div>
     </section>
 
@@ -36,8 +75,40 @@
                 <p>Detected threats by classification</p>
             </div>
         </div>
+
         <div class="chart-container">
-            <canvas id="attackChart"></canvas>
+            <canvas
+                id="attackChart"
+                role="img"
+                aria-label="Detected alerts by attack type"
+                hidden
+            ></canvas>
+
+            <div
+                class="analytics-empty-state"
+                id="attackChartEmpty"
+            >
+                <div class="analytics-state-icon" aria-hidden="true">
+                    <svg xmlns="http://www.w3.org/2000/svg"
+     width="32" height="32"
+     viewBox="0 0 24 24"
+     fill="none"
+     stroke="currentColor"
+     stroke-width="1.7"
+     stroke-linecap="round"
+     stroke-linejoin="round"
+     aria-hidden="true"
+     focusable="false">
+    <path d="M3 3v18h18"/>
+    <path d="M7 16h9"/>
+    <path d="M7 11h13"/>
+    <path d="M7 6h6"/>
+</svg>
+                </div>
+
+                <h3>Loading attack statistics...</h3>
+                <p>Retrieving detected threat information.</p>
+            </div>
         </div>
     </section>
 
@@ -48,8 +119,42 @@
                 <p>Events grouped by date, up to 14 recorded days</p>
             </div>
         </div>
+
         <div class="chart-container">
-            <canvas id="activityChart"></canvas>
+            <canvas
+                id="activityChart"
+                role="img"
+                aria-label="Security event activity by date"
+                hidden
+            ></canvas>
+
+            <div
+                class="analytics-empty-state"
+                id="activityChartEmpty"
+            >
+                <div class="analytics-state-icon" aria-hidden="true">
+                    <svg xmlns="http://www.w3.org/2000/svg"
+     width="32" height="32"
+     viewBox="0 0 24 24"
+     fill="none"
+     stroke="currentColor"
+     stroke-width="1.7"
+     stroke-linecap="round"
+     stroke-linejoin="round"
+     aria-hidden="true"
+     focusable="false">
+    <path d="M3 20h18"/>
+    <path d="M5 16v-3"/>
+    <path d="M10 16v-5"/>
+    <path d="M15 16v-2"/>
+    <path d="M20 16V8"/>
+    <path d="m4 10 6-6 5 4 6-6"/>
+</svg>
+                </div>
+
+                <h3>Loading event activity...</h3>
+                <p>Retrieving recorded security events.</p>
+            </div>
         </div>
     </section>
 
@@ -61,16 +166,26 @@
             </div>
         </div>
 
-        <div class="investigation-grid" id="investigationSummary">
+        <div
+            class="investigation-grid"
+            id="investigationSummary"
+        >
             <p>Loading investigation statistics...</p>
         </div>
     </section>
+
 </div>
 
-<p class="analytics-message" id="analyticsMessage"
-   role="status" aria-live="polite"></p>
+<p
+    class="analytics-message"
+    id="analyticsMessage"
+    role="status"
+    aria-live="polite"
+>
+    Loading analytics...
+</p>
 
-<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.8/dist/chart.umd.min.js"></script>
+<script src="{{ url_for('static', filename='vendor/chart.umd.js') }}"></script>
 <script src="{{ url_for('static', filename='js/analytics.js') }}"></script>
 
 {% endblock %}

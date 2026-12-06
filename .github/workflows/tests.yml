@@ -31,6 +31,9 @@ jobs:
           python -m pip install -r requirements.txt
           python -m pip install pytest
 
+      - name: Generate third-party notices for tests
+        run: python packaging/windows/generate_notices.py
+
       - name: Run tests
         shell: pwsh
         run: python -m pytest -q

@@ -9,6 +9,7 @@ import time
 from datetime import datetime, timezone
 
 from app.paths import DEFAULT_DB_PATH, DEFAULT_CONFIG_PATH
+from app.shutdown_control import ShutdownSignal
 
 from app.config_manager import (
     load_config,
@@ -105,6 +106,7 @@ class NetworkMonitor:
         collector=None,
         enricher=None,
         retention_settings=None,
+        shutdown_signal=None,
     ):
         self.db_path = db_path
 
@@ -146,6 +148,7 @@ class NetworkMonitor:
             raise TypeError("Enricher must be callable.")
 
         self._stop_event = threading.Event()
+        self._shutdown_signal = shutdown_signal
         self._run_guard = threading.Lock()
         self._monitor_lock = MonitorLock(db_path)
 
@@ -199,6 +202,39 @@ class NetworkMonitor:
 
         self._stop_event.set()
 
+    def _shutdown_requested(self):
+        """Check local and externally managed shutdown requests."""
+
+        if self._stop_event.is_set():
+            return True
+
+        if (
+            self._shutdown_signal is not None
+            and self._shutdown_signal.is_set()
+        ):
+            self._stop_event.set()
+            return True
+
+        return False
+
+    def _wait_for_shutdown(self, timeout):
+        """Wait interruptibly without abandoning local stop requests."""
+
+        if self._shutdown_signal is None:
+            return self._stop_event.wait(timeout)
+
+        deadline = time.monotonic() + timeout
+
+        while not self._shutdown_requested():
+            remaining = deadline - time.monotonic()
+
+            if remaining <= 0:
+                return False
+
+            self._stop_event.wait(min(remaining, 0.2))
+
+        return True
+
     def get_statistics(self):
         """Return an independent copy of session statistics."""
 
@@ -208,7 +244,7 @@ class NetworkMonitor:
 
         statistics["running"] = self._running
         statistics["stop_requested"] = (
-            self._stop_event.is_set()
+            self._shutdown_requested()
         )
 
         statistics["interval_seconds"] = (
@@ -593,7 +629,7 @@ class NetworkMonitor:
 
                     self._initialize_retention()
 
-                    if not self._stop_event.is_set():
+                    if not self._shutdown_requested():
                         self._run_retention_if_due()
 
                     LOGGER.info(
@@ -602,7 +638,7 @@ class NetworkMonitor:
                         self.interval_seconds,
                     )
 
-                    while not self._stop_event.is_set():
+                    while not self._shutdown_requested():
 
                         cycle_started = time.monotonic()
 
@@ -675,7 +711,7 @@ class NetworkMonitor:
                                     message,
                                 )
 
-                        if not self._stop_event.is_set():
+                        if not self._shutdown_requested():
                             self._run_retention_if_due()
 
                         if (
@@ -695,7 +731,7 @@ class NetworkMonitor:
                             self.interval_seconds - elapsed,
                         )
 
-                        self._stop_event.wait(remaining)
+                        self._wait_for_shutdown(remaining)
 
                     terminal_status = "stopped"
 
@@ -857,12 +893,15 @@ def main():
             else args.max_monitoring_gap
         )
 
+        shutdown_signal = ShutdownSignal.from_environment()
+
         monitor = NetworkMonitor(
             db_path=args.db,
             interval_seconds=interval,
             missing_tolerance=missing_tolerance,
             max_monitoring_gap=max_monitoring_gap,
             retention_settings=settings,
+            shutdown_signal=shutdown_signal,
         )
 
         statistics = monitor.run(

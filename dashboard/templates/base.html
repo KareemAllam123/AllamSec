@@ -12,6 +12,7 @@
 
           <link rel="stylesheet"
       href="{{ url_for('static', filename='css/monitoring_health.css') }}">
+    <link rel="icon" type="image/x-icon" href="{{ url_for('static', filename='favicon.ico') }}">
 </head>
 
 <body>
@@ -130,5 +131,7 @@
     </div>
     <script src="{{ url_for('static', filename='js/monitoring_health.js') }}"
         defer></script>
+    <script src="{{ url_for('static', filename='js/event_filters.js') }}"
+            defer></script>
 </body>
 </html>

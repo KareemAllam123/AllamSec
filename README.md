@@ -2,13 +2,13 @@
 
 ### Windows Security Monitoring & Threat Detection Platform
 
-**Version 1.2.0**
+**Version 1.3.0**
 
 [![AllamSec Tests](https://github.com/KareemAllam123/AllamSec/actions/workflows/tests.yml/badge.svg)](https://github.com/KareemAllam123/AllamSec/actions/workflows/tests.yml)
 [![Latest Release](https://img.shields.io/github/v/release/KareemAllam123/AllamSec)](https://github.com/KareemAllam123/AllamSec/releases)
 ![Platform](https://img.shields.io/badge/Platform-Windows-blue)
 ![License](https://img.shields.io/badge/License-MIT-green)
-![Tests](https://img.shields.io/badge/Tests-284%20Passed-brightgreen)
+![Tests](https://img.shields.io/badge/Tests-2063%20Passed-brightgreen)
 
 [![Microsoft Store](https://img.shields.io/badge/Microsoft%20Store-Download-0078D4)](https://apps.microsoft.com/detail/9N3CGK033SNT)
 
@@ -69,21 +69,23 @@ Windows application-control policies.
 Do not disable Windows security protections to install or
 run AllamSec.
 
-## What's New in Version 1.2.0
+## What's New in Version 1.3.0
 
-- Dedicated desktop application window.
-- Integrated WebView2-based user interface.
-- Console-free packaged application startup.
-- Non-administrator monitoring with delegated permissions.
-- Integrated Windows monitoring permission instructions.
-- Real-time monitoring health dashboard.
-- Restricted Windows authentication event collection.
-- Automatic dashboard and monitoring process management.
-- Graceful application shutdown.
-- Windows application icon.
-- Improved third-party license documentation.
-- Automated Windows installer and MSIX verification.
-- Expanded automated test coverage.
+- Continuous TCP and UDP connection monitoring.
+- Network connection lifecycle tracking.
+- Network process identification and application statistics.
+- Persistent network monitoring health information.
+- Automatic network data retention and cleanup.
+- Monitoring failure recovery and crash resilience.
+- Improved background process management.
+- Graceful shutdown and restart recovery.
+- Hardened Windows authentication event collection.
+- Improved dashboard request security.
+- Locally bundled Chart.js visualizations.
+- Offline dashboard analytics.
+- Improved analytics empty states and error handling.
+- Expanded automated regression and integration testing.
+- Improved Windows executable, installer, and MSIX verification.
 
 ## Key Features
 
@@ -108,9 +110,24 @@ run AllamSec.
 - Correlates relevant security events to generate alerts.
 - Includes network event parsing and port-scan detection modules.
 
-Live network traffic collection is not currently included.
 Network detection modules operate on supported network event
 data supplied to the detection engine.
+
+### Live Network Monitoring
+
+- Collects local TCP and UDP connection metadata.
+- Identifies associated processes when information is available.
+- Tracks newly observed and closed connections.
+- Maintains persistent connection lifecycle records.
+- Stores network observations and collection snapshots locally.
+- Supports configurable collection intervals.
+- Provides automatic retention and cleanup controls.
+- Reports collection health, failures, and recovery.
+- Supports restart recovery and exclusive collector locking.
+
+Network monitoring observes connection metadata rather than
+capturing packet payloads. Live connection observations are
+not automatically equivalent to confirmed security threats.
 
 ### Risk Scoring and Alert Management
 
@@ -136,7 +153,9 @@ The dashboard includes:
 - Security alert management.
 - Threat analytics and visualizations.
 - Notification Center.
-- Live monitoring health information.
+- Live authentication and network monitoring health information.
+- Offline threat analytics.
+- Improved analytics empty states and error handling.
 
 The application uses a local Flask and Waitress backend.
 The dashboard is bound to the local loopback address.
@@ -170,7 +189,10 @@ Monitoring health information refreshes automatically.
 - Checks Windows Security log access.
 - Starts monitoring when the required permissions are available.
 - Opens the dedicated AllamSec desktop window.
-- Stops application-managed background processes when closed.
+- Automatically starts network monitoring when enabled.
+- Coordinates graceful shutdown of managed components.
+- Preserves monitoring checkpoints and database history.
+- Supports recovery after application restart.
 
 ## Windows Monitoring Permissions
 
@@ -338,6 +360,15 @@ and detection behavior.
 | Email notifications | Disabled |
 | Dashboard host | 127.0.0.1 |
 | Dashboard port | 5000 |
+| Network monitoring | Enabled |
+| Network collection interval | 10 seconds |
+| Missing connection tolerance | 2 cycles |
+| Maximum monitoring gap | 180 seconds |
+| Network retention | 30 days |
+| Maximum network observations | 500,000 |
+| Maximum network snapshots | 200,000 |
+| Maximum closed connection lifecycles | 100,000 |
+| Network cleanup interval | 3,600 seconds |
 
 ### Application Data
 
@@ -355,6 +386,8 @@ Application data may include:
 - Application configuration.
 - Runtime logs.
 - Monitoring health information.
+- Network observations and connection lifecycle records.
+- Network collection snapshots and retention status.
 
 Writable data is separated from the application
 installation directory.
@@ -390,6 +423,14 @@ AllamSec includes automated tests covering:
 - Configuration validation.
 - Monitoring behavior.
 - Runtime logging.
+- Network connection collection and lifecycle tracking.
+- Network database retention and recovery.
+- Dashboard request security.
+- XML parsing security.
+- Windows system executable validation.
+- Desktop process lifecycle management.
+- Graceful shutdown and restart behavior.
+- Offline analytics and interface behavior.
 - Other application components.
 
 ### Run Tests
@@ -403,7 +444,9 @@ AllamSec includes automated tests covering:
 Latest verified local result:
 
 ```text
-284 passed, 2 subtests passed
+Standard regression: 2,060 passed, 3 live tests skipped
+Additional live authentication tests: 3 passed
+Total: 2,063 primary tests and 2 subtests passed
 ```
 
 ## Continuous Integration
@@ -416,8 +459,10 @@ and Windows application packaging.
 | tests.yml | Automated application tests |
 | build-windows.yml | Windows installer build and verification |
 | build-msix.yml | Microsoft Store package build and verification |
+| test-frozen.yml | Frozen executable integration verification |
 
-Packaged application verification includes:
+Packaged application verification workflows are designed
+to check:
 
 - Required application file validation.
 - Application installation.
@@ -475,8 +520,16 @@ AllamSec/
 AllamSec processes security information locally by default.
 
 Collected security information may include authentication
-events, usernames, IP addresses, computer names, and
-security alert details.
+events, usernames, IP addresses, computer names, security
+alert details, network endpoints, connection states,
+process identifiers, and application information.
+
+Network connection monitoring does not capture packet
+payloads. Network data is stored locally and is subject
+to configurable retention controls.
+
+Dashboard analytics use locally bundled JavaScript and
+do not require an external charting CDN.
 
 Optional SMTP notifications may transmit security alert
 information to a user-configured email provider.
@@ -507,29 +560,31 @@ or professional incident response services.
 
 ## Development Roadmap
 
-### Version 1.2.0 — Desktop Security Operations
+### Version 1.3.0 - Network Intelligence and Reliability
 
-- Dedicated desktop application.
-- Delegated Windows monitoring permissions.
-- Live monitoring health.
-- Improved application startup and shutdown.
-- Automated packaged application verification.
+Implemented:
 
-### Planned — Network Intelligence
+- Live TCP and UDP connection monitoring.
+- Persistent network connection lifecycle tracking.
+- Network monitoring health and retention.
+- Improved application lifecycle management.
+- Dashboard and event collection security hardening.
+- Offline analytics and expanded testing.
 
-- Live network activity collection.
-- Network connection visibility.
-- Expanded network event analysis.
-- Enhanced network threat detection.
+### Planned - Expanded Network Intelligence
 
-### Planned — Endpoint Monitoring
+- Dedicated network investigation visualizations.
+- Expanded network threat correlation.
+- Additional network detection capabilities.
+
+### Planned - Endpoint Monitoring
 
 - Process activity monitoring.
 - File integrity monitoring.
 - Additional Windows security telemetry.
 - Expanded endpoint security analytics.
 
-### Planned — Security Response
+### Planned - Security Response
 
 - Enhanced alert investigation.
 - Additional notification integrations.
@@ -547,6 +602,17 @@ Planned features are subject to change and are not
 included unless explicitly identified as implemented.
 
 ## Release History
+
+### v1.3.0 - Network Intelligence and Reliability
+
+- Introduced continuous TCP and UDP connection monitoring.
+- Added persistent connection lifecycle tracking.
+- Added network monitoring health and retention controls.
+- Improved process shutdown and restart recovery.
+- Hardened Windows authentication event collection.
+- Added dashboard security protections.
+- Introduced offline analytics and improved interface states.
+- Expanded automated testing and package verification.
 
 ### v1.2.0 — Desktop Application and Monitoring Improvements
 
@@ -613,6 +679,15 @@ in the `packaging/licenses/` directory.
 
 Packaged distributions include generated third-party
 license documentation.
+
+The proxy_tools dependency reports MIT licensing in its
+package metadata, while its upstream repository provides
+a BSD-style license file. The upstream license text is
+preserved in the supplementary license directory and
+included in generated third-party notices.
+
+Windows installer packaging uses Inno Setup by Jordan
+Russell and Martijn Laan.
 
 ## Contributing
 

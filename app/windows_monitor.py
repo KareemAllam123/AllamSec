@@ -44,6 +44,7 @@ def process_windows_batch(
     email_enabled=False,
     minimum_severity="HIGH",
     collector=None,
+    shutdown_signal=None,
 ):
     """Collect and ingest all available batches up to a safety limit."""
 
@@ -62,6 +63,12 @@ def process_windows_batch(
     max_batches = 100
 
     while batches < max_batches:
+        if (
+            shutdown_signal is not None
+            and shutdown_signal.is_set()
+        ):
+            break
+
         events, invalid = collector(
             last_record_id=checkpoint,
             batch_size=max_events,
@@ -189,6 +196,7 @@ def monitor_windows(
     email_enabled=False,
     minimum_severity="HIGH",
     collector=None,
+    shutdown_signal=None,
 ):
     """Continuously monitor Windows authentication events."""
 
@@ -225,7 +233,10 @@ def monitor_windows(
     )
 
     try:
-        while True:
+        while (
+            shutdown_signal is None
+            or not shutdown_signal.is_set()
+        ):
             cycles += 1
 
             logger.info(
@@ -261,9 +272,24 @@ def monitor_windows(
                 if collector is not None:
                     batch_options["collector"] = collector
 
+                if shutdown_signal is not None:
+                    batch_options["shutdown_signal"] = (
+                        shutdown_signal
+                    )
+
+                    if shutdown_signal.is_set():
+                        break
+
                 results = process_windows_batch(
                     **batch_options
                 )
+
+                if (
+                    shutdown_signal is not None
+                    and shutdown_signal.is_set()
+                    and results["batches"] == 0
+                ):
+                    break
 
                 record_collection_success(
                     session_id,
@@ -302,7 +328,10 @@ def monitor_windows(
             ):
                 break
 
-            time.sleep(interval)
+            if shutdown_signal is None:
+                time.sleep(interval)
+            elif shutdown_signal.wait(interval):
+                break
 
     except KeyboardInterrupt:
         logger.info(

@@ -36,7 +36,9 @@ from database.db_manager import (
 )
 
 
-APP_VERSION = "1.2.0"
+from dashboard.security import configure_dashboard_security
+
+APP_VERSION = "1.3.0"
 
 
 def create_app(db_path=None):
@@ -49,6 +51,8 @@ def create_app(db_path=None):
         static_folder="static",
         static_url_path="/static",
     )
+
+    configure_dashboard_security(app)
 
     app.config["DATABASE_PATH"] = str(
         db_path if db_path is not None else DEFAULT_DB_PATH

@@ -9,6 +9,7 @@ on:
       - ".github/workflows/test-frozen.yml"
       - "app/**"
       - "database/**"
+      - "detection/**"
       - "dashboard/**"
       - "packaging/**"
       - "tests/**"
@@ -73,6 +74,9 @@ jobs:
           if ($LASTEXITCODE -ne 0) {
               throw "Dependency validation failed."
           }
+
+      - name: Generate third-party notices for tests
+        run: python packaging/windows/generate_notices.py
 
       - name: Run automated regression tests
         run: |
@@ -148,6 +152,11 @@ jobs:
               "_internal/licenses/THIRD_PARTY_NOTICES.txt",
               "_internal/dashboard/templates",
               "_internal/dashboard/static",
+              "_internal/dashboard/static/vendor/chart.umd.js",
+              "_internal/dashboard/static/favicon.ico",
+              "_internal/dashboard/static/js/analytics.js",
+              "_internal/dashboard/static/js/event_filters.js",
+              "_internal/dashboard/static/js/monitoring_health.js",
               "_internal/assets/AllamSec.ico"
           )
 
@@ -200,6 +209,22 @@ jobs:
               "database.network_db_manager",
               "database.connection_db_manager",
               "dashboard.web_app",
+              "dashboard.security",
+              "dashboard.managed_server",
+              "app.windows_system",
+              "app.windows_event_collector",
+              "app.restricted_event_reader",
+              "app.windows_permissions",
+              "app.windows_monitor",
+              "app.monitor_launcher",
+              "app.component_process_tracker",
+              "app.process_tree",
+              "app.shutdown_control",
+              "detection.brute_force",
+              "detection.port_scan",
+              "detection.risk_scoring",
+              "defusedxml",
+              "defusedxml.ElementTree",
               "psutil",
               "psutil._pswindows",
           }
@@ -239,7 +264,7 @@ jobs:
         run: |
           python packaging/windows/test_frozen_dashboard.py `
               --exe "$env:ALLAMSEC_TEST_EXE" `
-              --expected-version "1.2.0" 2>&1 |
+              --expected-version "1.3.0" 2>&1 |
               Tee-Object -FilePath "$env:ALLAMSEC_DIAGNOSTICS/dashboard-tests.txt"
 
           if ($LASTEXITCODE -ne 0) {

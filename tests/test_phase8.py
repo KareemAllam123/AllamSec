@@ -1,5 +1,6 @@
 """Tests for AllamSec Phase 8."""
 
+import re
 import tempfile
 import unittest
 from datetime import datetime
@@ -124,11 +125,24 @@ class TestPhase8(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertIn(b"Save Investigation", response.data)
 
+    def get_csrf_token(self):
+        response = self.client.get("/alerts/1")
+        self.assertEqual(response.status_code, 200)
+
+        match = re.search(
+            r'name="csrf_token" value="([a-f0-9]{64})"',
+            response.get_data(as_text=True),
+        )
+
+        self.assertIsNotNone(match)
+        return match.group(1)
+
     def test_investigation_post(self):
         self.add_alert()
         response = self.client.post(
             "/alerts/1/update",
             data={
+                "csrf_token": self.get_csrf_token(),
                 "status": "INVESTIGATING",
                 "notes": "Checking failed logins.",
             },
@@ -144,7 +158,11 @@ class TestPhase8(unittest.TestCase):
         self.add_alert()
         response = self.client.post(
             "/alerts/1/update",
-            data={"status": "INVALID", "notes": ""},
+            data={
+                "csrf_token": self.get_csrf_token(),
+                "status": "INVALID",
+                "notes": "",
+            },
         )
         self.assertEqual(response.status_code, 400)
 

@@ -36,7 +36,21 @@ from app.runtime_logging import (
 )
 
 
-APP_VERSION = "1.2.0"
+from app.component_process_tracker import (
+    ComponentProcessTracker,
+)
+
+from app.shutdown_control import (
+    ShutdownController,
+    SESSION_ENV,
+    PARENT_PID_ENV,
+    PARENT_CREATED_ENV,
+)
+
+
+COOPERATIVE_SHUTDOWN_TIMEOUT = 75
+
+APP_VERSION = "1.3.0"
 PROJECT_ROOT = INSTALL_ROOT
 LOG_DIR = DATA_ROOT / "logs"
 
@@ -57,7 +71,11 @@ def show_error(message):
         print(message, file=sys.stderr)
 
 
-def start_process(module, session_id):
+def start_process(
+    module,
+    session_id,
+    shutdown_controller=None,
+):
     """Start an AllamSec background component."""
 
     modes = {
@@ -98,6 +116,23 @@ def start_process(module, session_id):
 
     environment = os.environ.copy()
 
+    for key in (
+        SESSION_ENV,
+        PARENT_PID_ENV,
+        PARENT_CREATED_ENV,
+    ):
+        environment.pop(key, None)
+
+    if shutdown_controller is not None:
+        if shutdown_controller.session_id != session_id:
+            raise ValueError(
+                "Shutdown controller session mismatch."
+            )
+
+        environment.update(
+            shutdown_controller.environment()
+        )
+
     environment["ALLAMSEC_SESSION_ID"] = session_id
     environment["ALLAMSEC_PARENT_LOG_COMPONENT"] = log_name.removesuffix(".log")
 
@@ -123,13 +158,18 @@ def start_process(module, session_id):
         )
 
 
-def start_optional_monitor(module, session_id):
+def start_optional_monitor(
+    module,
+    session_id,
+    shutdown_controller=None,
+):
     """Start a collector without making its failure fatal."""
 
     try:
         process = start_process(
             module,
             session_id,
+            shutdown_controller=shutdown_controller,
         )
 
     except (OSError, RuntimeError):
@@ -184,28 +224,260 @@ def report_auth_startup_failure(session_id):
 
 
 def stop_process(process, name):
-    """Stop a background component."""
+    """Stop a background component using bounded waits."""
 
     if process is None:
-        return
-
-    if process.poll() is not None:
-        return
-
-    if sys.stdout is not None:
-        print(
-            f"Stopping {name}...",
-            flush=True,
-        )
-
-    process.terminate()
+        return True
 
     try:
-        process.wait(timeout=10)
+        if process.poll() is not None:
+            return True
 
-    except subprocess.TimeoutExpired:
-        process.kill()
-        process.wait()
+        LOGGER.info(
+            "Stopping %s using termination fallback.",
+            name,
+        )
+
+        try:
+            process.terminate()
+
+        except OSError:
+            LOGGER.warning(
+                "Termination request failed for %s.",
+                name,
+                exc_info=True,
+            )
+
+        try:
+            process.wait(timeout=10)
+            return True
+
+        except subprocess.TimeoutExpired:
+            LOGGER.warning(
+                "%s exceeded termination timeout.",
+                name,
+            )
+
+        except OSError:
+            LOGGER.warning(
+                "Unable to wait for %s after termination.",
+                name,
+                exc_info=True,
+            )
+
+        if process.poll() is not None:
+            return True
+
+        try:
+            process.kill()
+
+        except OSError:
+            LOGGER.warning(
+                "Forced termination request failed for %s.",
+                name,
+                exc_info=True,
+            )
+
+        try:
+            process.wait(timeout=5)
+            return True
+
+        except subprocess.TimeoutExpired:
+            LOGGER.error(
+                "%s exceeded forced termination timeout.",
+                name,
+            )
+
+        except OSError:
+            LOGGER.exception(
+                "Unable to wait for %s after forced termination.",
+                name,
+            )
+
+        if process.poll() is not None:
+            return True
+
+        LOGGER.error(
+            "%s remains active after shutdown attempts.",
+            name,
+        )
+
+        return False
+
+    except OSError:
+        LOGGER.exception(
+            "Unable to determine shutdown state for %s.",
+            name,
+        )
+
+        return False
+
+
+
+def request_cooperative_shutdown(
+    shutdown_controller,
+    components,
+):
+    """Broadcast shutdown and wait using one shared deadline."""
+
+    if shutdown_controller is None:
+        return
+
+    try:
+        shutdown_controller.request_stop()
+
+    except (OSError, RuntimeError):
+        LOGGER.exception(
+            "Unable to publish cooperative shutdown request."
+        )
+        return
+
+    deadline = (
+        time.monotonic()
+        + COOPERATIVE_SHUTDOWN_TIMEOUT
+    )
+
+    for process, name in components:
+
+        if process is None:
+            continue
+
+        if process.poll() is not None:
+            continue
+
+        remaining = max(
+            0,
+            deadline - time.monotonic(),
+        )
+
+        try:
+            exit_code = process.wait(
+                timeout=remaining,
+            )
+
+            LOGGER.info(
+                "%s exited with code %s.",
+                name,
+                exit_code,
+            )
+
+        except subprocess.TimeoutExpired:
+            LOGGER.warning(
+                "%s exceeded cooperative shutdown deadline.",
+                name,
+            )
+
+        except OSError:
+            LOGGER.exception(
+                "Unable to wait for %s.",
+                name,
+            )
+
+
+def cleanup_shutdown_controller(
+    shutdown_controller,
+    components,
+):
+    """Remove the marker only after all components exit."""
+
+    if shutdown_controller is None:
+        return True
+
+    try:
+        if any(
+            process is not None
+            and process.poll() is None
+            for process, _ in components
+        ):
+            LOGGER.warning(
+                "Shutdown marker retained because "
+                "a background component remains active."
+            )
+            return False
+
+        shutdown_controller.cleanup()
+        return True
+
+    except (OSError, RuntimeError):
+        LOGGER.exception(
+            "Unable to clean up shutdown controller."
+        )
+        return False
+
+
+def shutdown_components(
+    shutdown_controller,
+    components,
+    process_tracker=None,
+):
+    """Stop all components and report cleanup success."""
+
+    components = tuple(components)
+    successful = True
+
+    try:
+        request_cooperative_shutdown(
+            shutdown_controller,
+            components,
+        )
+
+    except Exception:
+        LOGGER.exception(
+            "Cooperative shutdown encountered an error."
+        )
+
+    for process, name in components:
+
+        try:
+            stopped = stop_process(process, name)
+
+            if stopped is not True:
+                successful = False
+
+                LOGGER.error(
+                    "Shutdown could not be confirmed for %s.",
+                    name,
+                )
+
+        except Exception:
+            successful = False
+
+            LOGGER.exception(
+                "Unexpected shutdown failure for %s.",
+                name,
+            )
+
+    if process_tracker is not None:
+
+        try:
+            if process_tracker.cleanup() is not True:
+                successful = False
+
+                LOGGER.error(
+                    "Descendant cleanup could not be confirmed."
+                )
+
+        except Exception:
+            successful = False
+
+            LOGGER.exception(
+                "Unexpected descendant cleanup failure."
+            )
+
+    if successful:
+        successful = cleanup_shutdown_controller(
+            shutdown_controller,
+            components,
+        )
+
+    else:
+        LOGGER.warning(
+            "Shutdown marker retained because "
+            "component cleanup was incomplete."
+        )
+
+    return successful
+
 
 
 def check_port(host, port):
@@ -286,6 +558,9 @@ def main():
     monitor_process = None
     network_process = None
     session_id = None
+    shutdown_controller = None
+    process_tracker = None
+    exit_code = 0
 
     try:
         import webview
@@ -324,15 +599,28 @@ def main():
 
         session_id = str(uuid.uuid4())
 
+        shutdown_controller = ShutdownController(
+            session_id
+        )
+
         initialize_status(
             session_id=session_id,
             permission=permission,
             interval_seconds=interval,
         )
 
+        process_tracker = ComponentProcessTracker()
+        process_tracker.start()
+
         dashboard_process = start_process(
             "dashboard.server",
             session_id,
+            shutdown_controller=shutdown_controller,
+        )
+
+        process_tracker.register(
+            dashboard_process,
+            "Security dashboard",
         )
 
         wait_for_dashboard(
@@ -345,6 +633,13 @@ def main():
             monitor_process = start_optional_monitor(
                 "app.monitor_launcher",
                 session_id,
+                shutdown_controller=shutdown_controller,
+            )
+
+        if monitor_process is not None:
+            process_tracker.register(
+                monitor_process,
+                "Windows monitor",
             )
 
         if config["network_monitoring"]["enabled"]:
@@ -352,6 +647,13 @@ def main():
             network_process = start_optional_monitor(
                 "app.network_monitor_launcher",
                 session_id,
+                shutdown_controller=shutdown_controller,
+            )
+
+        if network_process is not None:
+            process_tracker.register(
+                network_process,
+                "Network monitor",
             )
 
         monitor_process = check_optional_monitor(
@@ -406,42 +708,53 @@ def main():
             f"AllamSec could not start.\n\n{exc}"
         )
 
-        return 1
+        exit_code = 1
 
     finally:
 
-        try:
-            stop_process(
-                network_process,
-                "Network monitor",
-            )
+        components = (
+            (network_process, "Network monitor"),
+            (monitor_process, "Windows monitor"),
+            (dashboard_process, "Security dashboard"),
+        )
 
-        finally:
+        shutdown_successful = shutdown_components(
+            shutdown_controller,
+            components,
+            process_tracker=process_tracker,
+        )
+
+        if not shutdown_successful and exit_code == 0:
+            exit_code = 2
+
+        if session_id:
             try:
-                stop_process(
-                    monitor_process,
-                    "Windows monitor",
+                update_status(
+                    session_id,
+                    collector_status=(
+                        "inactive"
+                        if shutdown_successful
+                        else "error"
+                    ),
+                    message=(
+                        "AllamSec desktop session closed."
+                        if shutdown_successful
+                        else (
+                            "AllamSec desktop shutdown "
+                            "was incomplete. Check the logs."
+                        )
+                    ),
                 )
 
-            finally:
-                try:
-                    stop_process(
-                        dashboard_process,
-                        "Security dashboard",
-                    )
+            except Exception:
+                LOGGER.exception(
+                    "Unable to publish final desktop status."
+                )
 
-                finally:
-                    if session_id:
-                        update_status(
-                            session_id,
-                            collector_status="inactive",
-                            message=(
-                                "AllamSec desktop "
-                                "session closed."
-                            ),
-                        )
+                if exit_code == 0:
+                    exit_code = 2
 
-    return 0
+    return exit_code
 
 
 def run_component():

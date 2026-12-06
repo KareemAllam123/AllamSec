@@ -2,7 +2,7 @@ param(
     [Parameter(Mandatory = $true)]
     [string]$InstallLocation,
 
-    [string]$ExpectedVersion = "1.2.0",
+    [string]$ExpectedVersion = "1.3.0",
 
     [int]$TimeoutSeconds = 60
 )
@@ -17,7 +17,15 @@ $requiredFiles = @(
     "AllamSec.exe",
     "_internal\licenses\LICENSE",
     "_internal\licenses\THIRD_PARTY_NOTICES.txt",
-    "_internal\assets\AllamSec.ico"
+    "_internal\assets\AllamSec.ico",
+    "_internal\config.json",
+    "_internal\dashboard\static\favicon.ico",
+    "_internal\dashboard\static\vendor\chart.umd.js",
+    "_internal\dashboard\static\js\analytics.js",
+    "_internal\dashboard\static\js\event_filters.js",
+    "_internal\dashboard\static\js\monitoring_health.js",
+    "_internal\dashboard\templates\base.html",
+    "_internal\dashboard\templates\analytics.html"
 )
 
 foreach ($file in $requiredFiles) {
@@ -135,7 +143,77 @@ if ($status.permission_granted -eq $true) {
 }
 else {
     Write-Warning "Security log access unavailable. Live collection test skipped."
+
+    if ($env:GITHUB_STEP_SUMMARY) {
+        Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY `
+            -Value "### Authentication collection: SKIPPED - Security log permission unavailable"
+    }
 }
+
+# Verify independent network monitoring health.
+
+Write-Host "Waiting for successful network monitoring..."
+
+$networkDeadline = (Get-Date).AddSeconds(120)
+$networkVerified = $false
+
+while ((Get-Date) -lt $networkDeadline) {
+
+    $networkStatus = Invoke-RestMethod `
+        -Uri "http://127.0.0.1:5000/api/network-monitoring-status" `
+        -TimeoutSec 5
+
+    if ($networkStatus.dashboard_status -ne "online") {
+        throw "Network dashboard status is not online."
+    }
+
+    if ($networkStatus.collector_status -in @("error", "failed", "stale")) {
+        throw "Network collector entered an unhealthy state."
+    }
+
+    if ($networkStatus.failed_cycles -gt 0) {
+        throw "Network collection failures detected."
+    }
+
+    if ($networkStatus.retention.failed_cleanups -gt 0) {
+        throw "Network retention failures detected."
+    }
+
+    if (
+        $networkStatus.collector_status -eq "active" -and
+        $networkStatus.session_id -match '^[0-9a-f]{32}$' -and
+        $networkStatus.process_id -gt 0 -and
+        $networkStatus.completed_cycles -ge 1 -and
+        $networkStatus.failed_cycles -eq 0 -and
+        $networkStatus.consecutive_errors -eq 0 -and
+        $networkStatus.last_successful_collection -and
+        $networkStatus.is_stale -eq $false -and
+        $null -ne $networkStatus.heartbeat_age_seconds -and
+        $networkStatus.heartbeat_age_seconds -le
+            $networkStatus.heartbeat_timeout_seconds -and
+        $networkStatus.retention.completed_cleanups -ge 1 -and
+        $networkStatus.retention.failed_cleanups -eq 0
+    ) {
+        $networkVerified = $true
+        break
+    }
+
+    Start-Sleep -Seconds 2
+}
+
+if (!$networkVerified) {
+    throw "Network monitoring verification timed out."
+}
+
+Write-Host "PASS: Network monitoring session initialized."
+Write-Host "PASS: Network collector is active."
+Write-Host "PASS: Network heartbeat is current."
+Write-Host "PASS: Network collection completed successfully."
+Write-Host "PASS: Automatic network retention completed."
+Write-Host "Completed network cycles: $($networkStatus.completed_cycles)"
+Write-Host "Failed network cycles: $($networkStatus.failed_cycles)"
+Write-Host "Completed retention cleanups: $($networkStatus.retention.completed_cleanups)"
+Write-Host "Failed retention cleanups: $($networkStatus.retention.failed_cleanups)"
 
 # Look for the native desktop window.
 
@@ -160,8 +238,13 @@ while ((Get-Date) -lt $deadline) {
 
 if (!$window) {
     Write-Warning "Native window could not be verified in this CI session."
-    Write-Host "Desktop verification incomplete."
-    return
+
+    if ($env:GITHUB_STEP_SUMMARY) {
+        Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY `
+            -Value "### Desktop verification: INCOMPLETE - native window unavailable"
+    }
+
+    throw "Native window and graceful shutdown could not be verified."
 }
 
 Write-Host "PASS: Native AllamSec window detected."
@@ -212,3 +295,8 @@ if ($listeners) {
 
 Write-Host "PASS: Dashboard port released."
 Write-Host "PASS: Desktop verification completed."
+
+if ($env:GITHUB_STEP_SUMMARY) {
+    Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY `
+        -Value "### Desktop verification: PASSED - native window, normal closure, process cleanup and port release"
+}

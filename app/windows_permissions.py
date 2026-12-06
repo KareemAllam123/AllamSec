@@ -5,6 +5,8 @@ import ctypes
 import os
 import subprocess
 
+from app.windows_system import resolve_wevtutil
+
 
 def is_administrator():
     """Determine whether the current process is elevated."""
@@ -30,16 +32,16 @@ def check_security_log_access():
             "message": "Windows monitoring requires Windows.",
         }
 
-    command = [
-        "wevtutil",
-        "qe",
-        "Security",
-        "/c:1",
-        "/rd:true",
-        "/f:xml",
-    ]
-
     try:
+        command = [
+            resolve_wevtutil(),
+            "qe",
+            "Security",
+            "/c:1",
+            "/rd:true",
+            "/f:xml",
+        ]
+
         result = subprocess.run(
             command,
             capture_output=True,
@@ -48,6 +50,7 @@ def check_security_log_access():
             errors="replace",
             timeout=15,
             check=False,
+            shell=False,
             creationflags=subprocess.CREATE_NO_WINDOW,
         )
 

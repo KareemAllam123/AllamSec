@@ -62,6 +62,8 @@ hiddenimports = (
     collect_submodules("dashboard")
     + collect_submodules("app")
     + collect_submodules("database")
+    + collect_submodules("detection")
+    + collect_submodules("defusedxml")
     + [
         "webview",
         "webview.platforms.winforms",

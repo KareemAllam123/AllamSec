@@ -10,6 +10,7 @@ from app.config_manager import (
 )
 
 from app.windows_monitor import monitor_windows
+from app.shutdown_control import ShutdownSignal
 
 from app.collector_adapter import (
     collect_restricted_events,
@@ -73,6 +74,13 @@ def main():
 
         print("=" * 50)
 
+        shutdown_signal = ShutdownSignal.from_environment()
+
+        shutdown_options = {}
+
+        if shutdown_signal.managed:
+            shutdown_options["shutdown_signal"] = shutdown_signal
+
         monitor_windows(
             interval=monitoring["interval_seconds"],
             max_events=monitoring["max_events"],
@@ -83,6 +91,7 @@ def main():
             email_enabled=notifications["email_enabled"],
             minimum_severity=notifications["minimum_severity"],
             collector=collect_restricted_events,
+            **shutdown_options,
         )
 
     except (ValueError, OSError, RuntimeError) as exc:

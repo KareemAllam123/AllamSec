@@ -494,12 +494,19 @@ def test_cli_receives_configuration(tmp_path, config):
 
         assert result == 0
 
+        from app.shutdown_control import ShutdownSignal
+        signal = monitor.call_args.kwargs['shutdown_signal']
+        assert isinstance(signal, ShutdownSignal)
+        assert not signal.managed
+        assert not signal.is_set()
+
         monitor.assert_called_once_with(
             db_path=str(db_path),
             interval_seconds=15,
             missing_tolerance=4,
             max_monitoring_gap=300,
             retention_settings=config["network_monitoring"],
+            shutdown_signal=signal,
         )
 
         monitor.return_value.run.assert_called_once_with(
@@ -558,12 +565,19 @@ def test_cli_overrides_configuration(tmp_path, config):
 
         assert result == 0
 
+        from app.shutdown_control import ShutdownSignal
+        signal = monitor.call_args.kwargs['shutdown_signal']
+        assert isinstance(signal, ShutdownSignal)
+        assert not signal.managed
+        assert not signal.is_set()
+
         monitor.assert_called_once_with(
             db_path=str(db_path),
             interval_seconds=20.0,
             missing_tolerance=5,
             max_monitoring_gap=400,
             retention_settings=config["network_monitoring"],
+            shutdown_signal=signal,
         )
 
 
@@ -590,12 +604,19 @@ def test_cli_partial_override(tmp_path, config):
 
         assert result == 0
 
+        from app.shutdown_control import ShutdownSignal
+        signal = monitor.call_args.kwargs['shutdown_signal']
+        assert isinstance(signal, ShutdownSignal)
+        assert not signal.managed
+        assert not signal.is_set()
+
         monitor.assert_called_once_with(
             db_path=str(db_path),
             interval_seconds=25.0,
             missing_tolerance=2,
             max_monitoring_gap=180,
             retention_settings=config["network_monitoring"],
+            shutdown_signal=signal,
         )
 
 
@@ -622,6 +643,12 @@ def test_cli_legacy_configuration(tmp_path, config):
 
         assert result == 0
 
+        from app.shutdown_control import ShutdownSignal
+        signal = monitor.call_args.kwargs['shutdown_signal']
+        assert isinstance(signal, ShutdownSignal)
+        assert not signal.managed
+        assert not signal.is_set()
+
         monitor.assert_called_once_with(
             db_path=str(db_path),
             interval_seconds=10,
@@ -638,6 +665,7 @@ def test_cli_legacy_configuration(tmp_path, config):
                 "max_closed_lifecycles": 100000,
                 "cleanup_interval_seconds": 3600,
             },
+            shutdown_signal=signal,
         )
 
 

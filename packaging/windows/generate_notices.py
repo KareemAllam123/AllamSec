@@ -1,4 +1,4 @@
-﻿"""Collect third-party license notices for AllamSec builds."""
+"""Collect third-party license notices for AllamSec builds."""
 
 import sys
 from pathlib import Path
@@ -18,6 +18,8 @@ LICENSE_PREFIXES = (
 )
 
 REQUIRED_SUPPLEMENTARY_FILES = (
+    "Chart.js-4.4.8-LICENSE.txt",
+    "kurkle-color-0.3.2-LICENSE.txt",
     "proxy_tools-LICENSE.txt",
     "WebView2-1.0.3856.49-LICENSE.txt",
     "WebView2-1.0.3856.49-NOTICE.txt",
@@ -179,6 +181,14 @@ def main():
     ])
 
     sources = {
+        "Chart.js-4.4.8-LICENSE.txt": (
+            "https://registry.npmjs.org/chart.js/-/"
+            "chart.js-4.4.8.tgz"
+        ),
+        "kurkle-color-0.3.2-LICENSE.txt": (
+            "https://registry.npmjs.org/"
+            "@kurkle/color/-/color-0.3.2.tgz"
+        ),
         "proxy_tools-LICENSE.txt": (
             "https://github.com/jtushman/proxy_tools"
             "/blob/master/LICENSE.txt"

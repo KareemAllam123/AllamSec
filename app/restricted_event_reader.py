@@ -1,8 +1,8 @@
 """Restricted Windows Security event reader for AllamSec."""
 
-import os
 import subprocess
-from pathlib import Path
+
+from app.windows_system import resolve_wevtutil
 
 
 MAX_BATCH_SIZE = 10000
@@ -48,34 +48,13 @@ def read_authentication_events(
 
     query = build_query(last_record_id, batch_size)
 
-    if os.name != "nt":
-        raise RuntimeError(
-            "Windows event collection requires Windows."
-        )
-
-    import ctypes
-
-    buffer = ctypes.create_unicode_buffer(32768)
-
-    length = ctypes.windll.kernel32.GetSystemDirectoryW(
-        buffer,
-        len(buffer),
-    )
-
-    if not length or length >= len(buffer):
-        raise RuntimeError(
-            "Unable to locate the Windows system directory."
-        )
-
-    executable = Path(buffer.value) / "wevtutil.exe"
-
-    if not executable.is_file():
-        raise RuntimeError(
-            "Windows Event Log utility was not found."
-        )
+    try:
+        executable = resolve_wevtutil()
+    except OSError as exc:
+        raise RuntimeError(str(exc)) from exc
 
     command = [
-        str(executable),
+        executable,
         "qe",
         "Security",
         f"/q:{query}",

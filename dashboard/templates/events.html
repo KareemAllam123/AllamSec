@@ -31,7 +31,7 @@
 
             <select name="source"
                     id="source"
-                    onchange="this.form.submit()">
+                    data-auto-submit="true">
 
                 <option value="all"
                     {% if selected_source == 'all' %}selected{% endif %}>
@@ -53,7 +53,7 @@
 
             <select name="platform"
                     id="platform"
-                    onchange="this.form.submit()">
+                    data-auto-submit="true">
 
                 <option value="all"
                     {% if selected_platform == 'all' %}selected{% endif %}>

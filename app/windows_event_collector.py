@@ -4,9 +4,13 @@
 import ipaddress
 import re
 import subprocess
-import xml.etree.ElementTree as ET
+from defusedxml import ElementTree as ET
+from defusedxml.common import DefusedXmlException
 from datetime import datetime, timezone
 from pathlib import Path
+
+from app.windows_system import resolve_wevtutil
+from app.restricted_event_reader import MAX_RECORD_ID
 
 
 EVENT_IDS = {
@@ -54,7 +58,12 @@ def is_remote_address(address):
 def parse_windows_event(xml_text):
     """Normalize one Windows authentication event."""
 
-    root = ET.fromstring(xml_text)
+    root = ET.fromstring(
+        xml_text,
+        forbid_dtd=True,
+        forbid_entities=True,
+        forbid_external=True,
+    )
 
     if local_name(root.tag) != "Event":
         return None
@@ -164,12 +173,25 @@ def parse_windows_xml(xml_text):
     events = []
     invalid_count = 0
 
+    # Reject document declarations before extracting events.
+    if re.search(
+        r"<!\s*(?:DOCTYPE|ENTITY)\b",
+        xml_text,
+        re.IGNORECASE,
+    ):
+        return [], 1
+
     matches = EVENT_PATTERN.findall(xml_text)
 
     for match in matches:
         try:
             event = parse_windows_event(match)
-        except (ET.ParseError, ValueError, TypeError):
+        except (
+            ET.ParseError,
+            DefusedXmlException,
+            ValueError,
+            TypeError,
+        ):
             invalid_count += 1
             continue
 
@@ -202,15 +224,20 @@ def read_windows_xml_file(file_path):
 def collect_windows_events(max_events=500):
     """Read existing Windows Security events with wevtutil."""
 
-    if not 1 <= max_events <= 10000:
+    if type(max_events) is not int or not 1 <= max_events <= 10000:
         raise ValueError(
             "max_events must be between 1 and 10000."
         )
 
     query = "*[System[(EventID=4624 or EventID=4625)]]"
 
+    try:
+        executable = resolve_wevtutil()
+    except OSError as exc:
+        raise RuntimeError(str(exc)) from exc
+
     command = [
-        "wevtutil",
+        executable,
         "qe",
         "Security",
         f"/q:{query}",
@@ -228,6 +255,8 @@ def collect_windows_events(max_events=500):
             errors="replace",
             timeout=60,
             check=False,
+            shell=False,
+            creationflags=subprocess.CREATE_NO_WINDOW,
         )
     except FileNotFoundError as exc:
         raise RuntimeError(
@@ -260,11 +289,11 @@ def collect_windows_events_since(
     if last_record_id is not None:
         if (
             type(last_record_id) is not int
-            or last_record_id < 0
+            or not 0 <= last_record_id <= MAX_RECORD_ID
         ):
             raise ValueError("Invalid last_record_id.")
 
-    if not 1 <= batch_size <= 10000:
+    if type(batch_size) is not int or not 1 <= batch_size <= 10000:
         raise ValueError(
             "batch_size must be between 1 and 10000."
         )
@@ -278,8 +307,13 @@ def collect_windows_events_since(
 
     query = f"*[System[{condition}]]"
 
+    try:
+        executable = resolve_wevtutil()
+    except OSError as exc:
+        raise RuntimeError(str(exc)) from exc
+
     command = [
-        "wevtutil",
+        executable,
         "qe",
         "Security",
         f"/q:{query}",
@@ -297,6 +331,8 @@ def collect_windows_events_since(
             errors="replace",
             timeout=60,
             check=False,
+            shell=False,
+            creationflags=subprocess.CREATE_NO_WINDOW,
         )
 
     except FileNotFoundError as exc:

@@ -1,5 +1,5 @@
 #define MyAppName "AllamSec"
-#define MyAppVersion "1.2.0"
+#define MyAppVersion "1.3.0"
 #define MyAppPublisher "AllamSec"
 #define MyAppExeName "AllamSec.exe"
 #define BuildDir GetEnv("LOCALAPPDATA") + "\AllamSecDist\AllamSec"
@@ -12,7 +12,7 @@ AppPublisher={#MyAppPublisher}
 DefaultDirName={autopf}\AllamSec
 DefaultGroupName=AllamSec
 OutputDir=installer-output
-OutputBaseFilename=AllamSec-Setup-v1.2.0
+OutputBaseFilename=AllamSec-Setup-v1.3.0
 SetupIconFile=packaging\windows\AllamSec.ico
 Compression=lzma2
 SolidCompression=yes
@@ -22,10 +22,10 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 UninstallDisplayIcon={app}\{#MyAppExeName}
 CloseApplications=yes
-VersionInfoVersion=1.2.0.0
+VersionInfoVersion=1.3.0.0
 VersionInfoDescription=AllamSec Security Operations Center
 VersionInfoProductName=AllamSec
-VersionInfoProductVersion=1.2.0
+VersionInfoProductVersion=1.3.0
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"

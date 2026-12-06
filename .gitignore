@@ -173,3 +173,9 @@ htmlcov/
 *.network-status.json
 *.network-monitor.lock
 .network-status-*.tmp
+
+# AllamSec generated runtime state
+/runtime/
+
+# Generated Microsoft Store packages
+/msix-output/

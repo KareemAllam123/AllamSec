@@ -1,4 +1,4 @@
-﻿"""Tests for AllamSec desktop component management."""
+"""Tests for AllamSec desktop component management."""
 
 import sys
 
@@ -223,23 +223,30 @@ def test_stop_running_process():
 
 
 def test_stop_process_timeout():
+    from unittest.mock import Mock, call
+    import subprocess
+    import start_allamsec as desktop
+
     process = Mock()
     process.poll.return_value = None
 
     process.wait.side_effect = [
-        desktop.subprocess.TimeoutExpired(
-            cmd="network-monitor",
+        subprocess.TimeoutExpired(
+            cmd="component",
             timeout=10,
         ),
         0,
     ]
 
-    desktop.stop_process(
+    assert desktop.stop_process(
         process,
-        "Network monitor",
-    )
+        "Test component",
+    ) is True
 
     process.terminate.assert_called_once_with()
     process.kill.assert_called_once_with()
 
-    assert process.wait.call_count == 2
+    assert process.wait.call_args_list == [
+        call(timeout=10),
+        call(timeout=5),
+    ]

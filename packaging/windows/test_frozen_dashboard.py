@@ -717,7 +717,7 @@ def main():
 
     parser.add_argument(
         "--expected-version",
-        default="1.2.0",
+        default="1.3.0",
         help="Expected dashboard application version",
     )
 

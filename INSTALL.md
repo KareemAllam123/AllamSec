@@ -2,8 +2,9 @@
 
 AllamSec is an open-source Windows security monitoring
 and threat detection application that collects authentication
-events, analyzes suspicious activity, and displays security
-information through a dedicated desktop interface.
+events and network connection metadata, analyzes suspicious
+activity, and displays security information through a
+dedicated desktop interface.
 
 ## System Requirements
 
@@ -119,12 +120,18 @@ The launcher:
 
 - Starts the local dashboard backend.
 - Checks Windows Security Event Log access.
-- Starts monitoring when access is available.
+- Starts authentication monitoring when access is available.
+- Starts network monitoring when enabled.
+- Maintains network connection history and retention controls.
 - Opens the dedicated AllamSec desktop window.
 - Manages application background processes.
 
 The dashboard remains available even when Windows
 Security monitoring permissions are unavailable.
+
+Network monitoring operates independently of Windows
+Security Event Log access. Some process information
+may be unavailable because of Windows access restrictions.
 
 The application does not automatically request
 administrator privileges.
@@ -238,6 +245,15 @@ detection settings.
 | Email notifications | Disabled |
 | Dashboard host | 127.0.0.1 |
 | Dashboard port | 5000 |
+| Network monitoring | Enabled |
+| Network collection interval | 10 seconds |
+| Missing connection tolerance | 2 cycles |
+| Maximum monitoring gap | 180 seconds |
+| Network retention | 30 days |
+| Maximum network observations | 500,000 |
+| Maximum network snapshots | 200,000 |
+| Maximum closed connection lifecycles | 100,000 |
+| Network cleanup interval | 3,600 seconds |
 
 Source installations use the project configuration file:
 
@@ -247,6 +263,15 @@ config.json
 
 Packaged installations use the application data directory
 for writable configuration and monitoring data.
+
+The dashboard host must remain 127.0.0.1.
+Other dashboard host values are not supported.
+
+Network monitoring can be disabled by setting
+network_monitoring.enabled to false in config.json.
+
+Older configurations without a network_monitoring
+section use the default network settings.
 
 Restart AllamSec after modifying its configuration.
 
@@ -265,6 +290,10 @@ This directory may contain:
 - Application configuration.
 - Runtime logs.
 - Monitoring health information.
+- Network connection observations.
+- Network connection lifecycle records.
+- Network collection snapshots.
+- Network retention and recovery information.
 
 To open this directory, press Windows + R and enter:
 
@@ -273,7 +302,11 @@ To open this directory, press Windows + R and enter:
 ```
 
 Security event data may contain sensitive authentication
-information. Protect this directory from unauthorized access.
+and network information. Protect this directory from
+unauthorized access.
+
+Back up important application data before upgrading,
+uninstalling, or manually deleting runtime files.
 
 ## Notifications
 
@@ -293,8 +326,14 @@ See [PRIVACY.md](PRIVACY.md) for additional information.
 
 Close the AllamSec desktop application window.
 
-The launcher stops the dashboard and monitoring
-processes that it started.
+The launcher coordinates graceful shutdown of the
+dashboard and monitoring processes that it started.
+
+Monitoring checkpoints and stored database history
+are preserved across normal application restarts.
+
+Allow the application to close normally before
+shutting down Windows or installing an update.
 
 When running individual components manually, press
 Ctrl+C in their respective PowerShell windows.
@@ -318,6 +357,23 @@ and troubleshooting.
 
 The monitor requires appropriate Windows Security
 Event Log access.
+
+## Network Monitoring
+
+Network monitoring collects local TCP and UDP connection
+metadata rather than packet payloads.
+
+Review the System page for network collector health,
+successful collection cycles, and retention status.
+
+Network observations do not independently establish
+malicious activity.
+
+## Offline Analytics
+
+Dashboard charts use a locally bundled Chart.js library.
+An internet connection is not required to render analytics
+from locally stored data.
 
 ## Troubleshooting
 
@@ -352,6 +408,17 @@ the last successful collection time is updating.
 
 AllamSec currently collects supported authentication
 events 4624 and 4625.
+
+### Network Monitoring Is Inactive
+
+- Confirm network_monitoring.enabled is true.
+- Restart AllamSec after configuration changes.
+- Review the network monitoring health information.
+- Review runtime logs for collection errors.
+- Confirm another collector is not using the same database.
+
+Do not disable Windows security protections to resolve
+network monitoring problems.
 
 ### Dashboard Port Is Already in Use
 
@@ -395,6 +462,7 @@ Available logs may include:
 - desktop.log
 - dashboard.log
 - monitor.log
+- Additional network monitoring logs, when generated.
 
 For source installations, inspect the project's logs
 directory.
